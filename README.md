@@ -30,6 +30,10 @@ Conformément à l'exigence formelle **EF-01** (détaillée dans [`docs/question
 * **Jeu de données principal :** éCO2mix régional consolidé et définitif (RTE / Open Data Réseaux Énergies - ODRE).
 * **Producteur :** Réseau de Transport d'Électricité (RTE).
 * **Licence :** Licence Ouverte Etalab 2.0.
+* **URL des sources :**
+  * Portail RTE / ODRE (éCO2mix régional consolidé et définitif) : https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/
+  * Export API CSV utilisé par `src/download.py` : https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-cons-def/exports/csv
+  * Référentiel démographique INSEE (populations légales 2021) : https://www.insee.fr/fr/statistiques/7728826
 * **Date de téléchargement :** 14 novembre 2026.
 * **Périmètre temporel retenu (Annexe A.7 / DEC-01) :** Du **1er janvier 2021 au 31 août 2026** au pas de temps demi-heure (1 191 600 créneaux temporels observés).
 * **Périmètre géographique retenu (DEC-02) :**
@@ -76,7 +80,7 @@ pip install -r requirements.txt
 Pour reproduire l'intégralité du pipeline de données et restituer les visualisations de zéro, exécuter les commandes suivantes dans l'ordre :
 
 ```bash
-# 1. Télécharger les données brutes éCO2mix (~278 Mo) depuis l'API RTE/ODRE
+# 1. Télécharger les données brutes éCO2mix (~464 Mo) depuis l'API RTE/ODRE
 python src/download.py
 
 # 2. Nettoyer, typage, dédupliquer et exporter en Parquet haute performance (34 Mo)
@@ -96,9 +100,9 @@ streamlit run app/dashboard.py
 
 ## Résultats principaux
 1. **Autonomie verte très contrastée :** Le taux de couverture moyen de la consommation par les EnR locales atteint seulement **2,9 % en Île-de-France**, contre **52,1 % en Auvergne-Rhône-Alpes** et **53,7 % en Occitanie** sur la période 2021-2026.
-2. **Dépendance structurelle quasi-totale de l'Île-de-France :** L'Île-de-France se trouve en situation d'importation nette d'électricité **100 % du temps** (solde physique moyen de **+7 111 MW**, culminant à **13 767 MW** lors des pointes hivernales de 19h), avec un cumul net importé de **+353,1 TWh**. À l'opposé, Auvergne-Rhône-Alpes opère en exportateur net massif 99,8 % du temps (solde moyen négatif de **-5 593 MW**).
-3. **Effet de ciseau saisonnier en hiver :** La production solaire moyenne s'effondre en hiver de **-79 % en Île-de-France** (13,3 MW vs 63,1 MW en été) et de **-64 % en Occitanie** (286,4 MW vs 800,4 MW en été), au moment exact où la consommation grimpe de plus de 60 % du fait du chauffage électrique.
-4. **Intensité de consommation par habitant (normalisation INSEE) :** La consommation électrique annuelle par habitant s'établit à **5,29 MWh/habitant en Île-de-France**, **6,07 MWh/habitant en Occitanie** et culmine à **7,68 MWh/habitant en Auvergne-Rhône-Alpes**, reflétant le poids considérable de l'industrie lourde et de la métallurgie rhônalpine.
+2. **Dépendance structurelle quasi-totale de l'Île-de-France :** L'Île-de-France se trouve en situation d'importation nette d'électricité **99,998 % du temps** (solde physique moyen de **+7 111 MW**, culminant à **13 767 MW** lors des pointes hivernales, avec un seul créneau consolidé aberrant le `23/08/2026` à 18h00) pour un cumul net importé de **+353,1 TWh**. À l'opposé, Auvergne-Rhône-Alpes opère en exportateur net massif **99,8 % du temps** (solde moyen de **-5 593 MW**), tandis que l'Occitanie reste globalement importatrice nette sur 2021-2026 (solde moyen de **+799 MW**, importatrice **74,2 %** du temps).
+3. **Effet de ciseau saisonnier en hiver :** La production solaire moyenne s'effondre en hiver de **-79 % en Île-de-France** (13,3 MW vs 63,1 MW en été) et de **-64 % en Occitanie** (286,4 MW vs 800,4 MW en été), au moment exact où la consommation grimpe fortement du fait du chauffage électrique.
+4. **Intensité de consommation par habitant (normalisation INSEE) :** Sur les années complètes 2021-2025, la consommation électrique annuelle moyenne par habitant s'établit à **5,30 MWh/habitant en Île-de-France**, **6,06 MWh/habitant en Occitanie** et culmine à **7,68 MWh/habitant en Auvergne-Rhône-Alpes**, reflétant le poids de l'industrie électro-intensive rhônalpine.
 
 ---
 
@@ -123,10 +127,9 @@ Projet-1-Groupe-2/
 │   └── processed/             # Données nettoyées Parquet & CSV (.gitkeep)
 ├── docs/
 │   ├── questions.md           # Formalisation des 4 questions analytiques métier
-│   ├── anomalies.md           # Registre traçable des 7 anomalies constatées (ANO-01 à ANO-07)
+│   ├── anomalies.md           # Registre traçable des 9 anomalies constatées (ANO-01 à ANO-09)
 │   ├── decisions.md           # Journal des choix structurants (DEC-01 à DEC-03)
-│   ├── post-mortem.md         # Bilan rétrospectif post-soutenance
-│   └── synthese_projet.md     # Synthèse globale de passation technique
+│   └── post-mortem.md         # Bilan rétrospectif post-soutenance (Annexe C)
 ├── notebooks/
 │   └── 01_exploration.ipynb   # Exploration visuelle, validation d'hypothèses et synthèse L2
 ├── src/
@@ -146,7 +149,7 @@ Projet réalisé dans le cadre de la formation DIA2 par le **Groupe 2** :
 
 | Membre | Profil GitHub | Rôle dans le projet |
 | :--- | :--- | :--- |
-| **Justin Bandiola** | [@Justinbnda](https://github.com/Justinbnda) | **Chef de projet** — Pipeline Parquet, notebook d'exploration & coordination |
+| **Justin Bandiola** | [@Justinbdna](https://github.com/Justinbdna) | **Chef de projet** — Pipeline Parquet, notebook d'exploration & coordination |
 | **Aymen Khlifi** | [@AkhyRider](https://github.com/AkhyRider) | **Data Engineering & Versioning** — Pipeline de nettoyage, normalisation des en-têtes & jalon `v0.2` |
 | **Douglas Quintero** | [@sgDfQ](https://github.com/sgDfQ) | **Ingestion & UI** — Script de téléchargement (`download.py`) & application Streamlit (`dashboard.py`) |
 | **David Daupin** | [@DaupinDavid](https://github.com/DaupinDavid) | **Indicateurs métier** — Factorisation des fonctions énergétiques (`src/indicators.py`) |
