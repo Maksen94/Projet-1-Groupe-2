@@ -118,6 +118,14 @@ def compute_monthly_consumption_per_capita(
         target_region_codes = ["11", "84", "76"]
 
     merged_df = pd.merge(conso_df, pop_df, on="Code INSEE région", how="inner")
+    assert len(merged_df) == len(conso_df), (
+        f"Anomalie de jointure INSEE : {len(conso_df)} lignes en entrée "
+        f"contre {len(merged_df)} après fusion."
+    )
+    print(
+        "[EF-06] Contrôle d'intégrité jointure INSEE validé : "
+        f"{len(merged_df):,} lignes conservées (0 perte, 0 duplication)."
+    )
 
     df_filtered = merged_df[
         merged_df["Code INSEE région"].isin(target_region_codes)
