@@ -9,10 +9,12 @@ cycler==0.12.1
 fonttools==4.67.0
 h11==0.16.0
 idna==3.20
+ipykernel==7.4.0
 itsdangerous==2.2.0
 Jinja2==3.1.6
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
+jupyter==1.1.1
 kiwisolver==1.5.1
 MarkupSafe==3.0.4
 matplotlib==3.11.2
@@ -30,6 +32,7 @@ python-multipart==0.0.32
 referencing==0.37.0
 requests==2.34.2
 rpds-py==2026.9.1
+ruff==0.17.5
 seaborn==0.13.2
 six==1.17.0
 starlette==1.10.0
@@ -40,4 +43,3 @@ urllib3==2.8.0
 uvicorn==0.54.0
 watchdog==6.0.0
 websockets==17.3
-ruff
