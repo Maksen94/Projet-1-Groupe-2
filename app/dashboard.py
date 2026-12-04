@@ -1,63 +1,200 @@
-"""Tableau de bord Streamlit du mix électrique régional (issue #16).
+"""Tableau de bord Streamlit du mix électrique régional (L3 / TB-01 à TB-08).
 
 Lancement depuis la racine du projet :
     streamlit run app/dashboard.py
 """
 
+import sys
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
-# Fichier de données produit par src/cleaning.py
 RACINE = Path(__file__).resolve().parent.parent
+if str(RACINE) not in sys.path:
+    sys.path.insert(0, str(RACINE))
+
+from src.indicators import (
+    COLONNES_ENR,
+    COLONNES_PRODUCTION,
+    compute_enr_share,
+    compute_peak_power,
+    compute_total_consumption,
+    compute_trade_balance,
+)
+from src.population import get_or_create_insee_population
+
 CHEMIN_PARQUET = (
     RACINE / "data" / "processed" / "eco2mix-regional-cons-def_clean.parquet"
 )
-
-# Filières renouvelables retenues (identiques au notebook d'exploration)
-COLONNES_ENR = [
-    "Eolien (MW)",
-    "Solaire (MW)",
-    "Hydraulique (MW)",
-    "Bioénergies (MW)",
-]
 COLONNES_UTILES = [
+    "Code INSEE région",
     "Région",
+    "Nature",
     "Date",
+    "Heure",
+    "Date - Heure",
     "Consommation (MW)",
     "Ech. physiques (MW)",
-] + COLONNES_ENR
-REGION_PAR_DEFAUT = "Île-de-France"
+    *COLONNES_PRODUCTION,
+]
+REGIONS_PAR_DEFAUT = ["Île-de-France", "Auvergne-Rhône-Alpes", "Occitanie"]
+SOURCE_CHART = "Source : RTE (éCO2mix) & INSEE (RP 2021) — Licence Ouverte Etalab 2.0"
+
+st.set_page_config(
+    page_title="Mix électrique régional — AREC",
+    layout="wide",
+)
 
 
 @st.cache_data
 def charger_donnees() -> pd.DataFrame:
-    """Charge uniquement les colonnes utiles du fichier Parquet nettoyé."""
-    return pd.read_parquet(CHEMIN_PARQUET, columns=COLONNES_UTILES)
+    """Charge uniquement les colonnes utiles du Parquet nettoyé."""
+    df = pd.read_parquet(CHEMIN_PARQUET, columns=COLONNES_UTILES)
+    df["Code INSEE région"] = df["Code INSEE région"].astype(str).str.strip()
+    return df
+
+
+@st.cache_data
+def charger_populations() -> pd.DataFrame:
+    """Charge le référentiel des populations régionales INSEE."""
+    return get_or_create_insee_population()
 
 
 def formater(nombre: float, decimales: int = 2) -> str:
-    """Affiche un nombre avec une virgule comme séparateur décimal."""
-    return f"{nombre:.{decimales}f}".replace(".", ",")
+    """Formate un nombre avec séparateur de milliers et virgule décimale."""
+    texte = f"{nombre:,.{decimales}f}"
+    return texte.replace(",", " ").replace(".", ",")
 
 
-st.set_page_config(page_title="Mix électrique régional", layout="wide")
-st.title("Mix électrique régional")
+def preparer_serie_mensuelle(df_sel: pd.DataFrame) -> pd.DataFrame:
+    """Agrège mensuellement consommation, EnR et taux de couverture par région."""
+    travail = df_sel.copy()
+    travail["Mois"] = travail["Date"].dt.to_period("M").dt.to_timestamp()
+    travail["Conso (MWh)"] = travail["Consommation (MW)"] * 0.5
+    travail["Prod EnR (MWh)"] = travail[COLONNES_ENR].sum(axis=1) * 0.5
+    travail["Solde (MWh)"] = travail["Ech. physiques (MW)"] * 0.5
+
+    mensuel = (
+        travail.groupby(["Mois", "Région"], observed=True)[
+            ["Conso (MWh)", "Prod EnR (MWh)", "Solde (MWh)"]
+        ]
+        .sum()
+        .reset_index()
+    )
+    mensuel["Région"] = mensuel["Région"].astype(str)
+    mensuel["Taux couverture EnR (%)"] = (
+        mensuel["Prod EnR (MWh)"] / mensuel["Conso (MWh)"] * 100
+    ).where(mensuel["Conso (MWh)"] > 0, 0.0)
+    return mensuel
+
+
+def preparer_recapitulatif_regional(
+    df_sel: pd.DataFrame,
+    pop_df: pd.DataFrame,
+    nb_jours: int,
+) -> pd.DataFrame:
+    """Calcule les indicateurs détaillés par région et filière (TB-07)."""
+    lignes = []
+    facteur_annuel = 365.25 / max(nb_jours, 1)
+    pop_map = pop_df.set_index("Région")["Population"].to_dict()
+
+    for reg, grp in df_sel.groupby("Région", observed=True):
+        if grp.empty:
+            continue
+        conso_twh = compute_total_consumption(grp) / 1_000_000
+        taux_enr = compute_enr_share(grp, sur_consommation=True)
+        ech = compute_trade_balance(grp)
+        pointe = compute_peak_power(grp)
+        pop = float(pop_map.get(reg, 0))
+        conso_hab_an = (
+            (compute_total_consumption(grp) * facteur_annuel / pop)
+            if pop > 0
+            else 0.0
+        )
+        ligne: dict[str, object] = {
+            "Région": str(reg),
+            "Population INSEE": int(pop),
+            "Conso (TWh)": round(conso_twh, 2),
+            "Conso (MWh/hab/an)": round(conso_hab_an, 2),
+            "Taux EnR (%)": round(taux_enr, 2),
+            "Solde échanges (TWh)": round(ech["solde_mwh"] / 1_000_000, 2),
+            "Pointe max (MW)": round(float(pointe["puissance_max_mw"]), 0),
+        }
+        for col in COLONNES_PRODUCTION:
+            nom_court = col.replace(" (MW)", " (TWh)")
+            ligne[nom_court] = round(float((grp[col] * 0.5).sum()) / 1_000_000, 2)
+        lignes.append(ligne)
+
+    return pd.DataFrame(lignes)
+
+
+def construire_profil_horaire(df_sel: pd.DataFrame) -> pd.DataFrame:
+    """Calcule le solde moyen horaire des échanges physiques (Hiver vs Été)."""
+    saisons = {
+        12: "Hiver (Déc-Fév)",
+        1: "Hiver (Déc-Fév)",
+        2: "Hiver (Déc-Fév)",
+        6: "Été (Juin-Août)",
+        7: "Été (Juin-Août)",
+        8: "Été (Juin-Août)",
+    }
+    travail = df_sel[["Région", "Date", "Heure", "Ech. physiques (MW)"]].copy()
+    travail["Saison"] = travail["Date"].dt.month.map(saisons)
+    travail = travail.dropna(subset=["Saison"])
+    if travail.empty:
+        return pd.DataFrame()
+
+    profil = (
+        travail.groupby(["Heure", "Région", "Saison"], observed=True)[
+            "Ech. physiques (MW)"
+        ]
+        .mean()
+        .reset_index()
+        .rename(columns={"Ech. physiques (MW)": "Solde moyen (MW)"})
+    )
+    profil["Région"] = profil["Région"].astype(str)
+    profil["Heure_num"] = (
+        profil["Heure"].str.slice(0, 2).astype(int)
+        + profil["Heure"].str.slice(3, 5).astype(int) / 60.0
+    )
+    return profil
+
+
+# --- En-tête métier AREC ---
+st.title("Mix électrique régional : autonomie renouvelable et dépendance")
+st.markdown(
+    "**Commanditaire : Agence Régionale de l'Énergie et du Climat (AREC)** — "
+    "Pilotage descriptif de la couverture en énergies renouvelables locales, "
+    "des échanges inter-régionaux et de l'intensité de consommation par habitant."
+)
 
 if not CHEMIN_PARQUET.exists():
     st.error("Données introuvables. Lancez d'abord : python src/cleaning.py")
     st.stop()
 
 df = charger_donnees()
+pop_df = charger_populations()
+date_max_reelle = df["Date"].max()
 
-# --- Barre latérale : filtres ---
-st.sidebar.header("Filtres")
+# --- Barre latérale : filtres globaux (TB-02 & TB-08) ---
+st.sidebar.header("Filtres d'analyse")
 
-regions = sorted(df["Région"].unique())
-region = st.sidebar.selectbox(
-    "Région", regions, index=regions.index(REGION_PAR_DEFAUT)
+regions_dispo = sorted(df["Région"].dropna().unique().tolist())
+regions_init = [r for r in REGIONS_PAR_DEFAUT if r in regions_dispo]
+if not regions_init:
+    regions_init = regions_dispo[:3]
+
+regions_choisies = st.sidebar.multiselect(
+    "Régions",
+    options=regions_dispo,
+    default=regions_init,
+    help="Sélectionnez une ou plusieurs régions à comparer sur toutes les vues.",
 )
+if not regions_choisies:
+    st.warning("Veuillez sélectionner au moins une région dans la barre latérale.")
+    st.stop()
 
 date_min = df["Date"].min().date()
 date_max = df["Date"].max().date()
@@ -67,58 +204,326 @@ periode = st.sidebar.date_input(
     min_value=date_min,
     max_value=date_max,
 )
-
-# Tant que seule la date de début est choisie, on attend la date de fin
 if len(periode) != 2:
-    st.info("Choisissez une date de fin.")
+    st.info("Choisissez une date de fin pour afficher l'analyse.")
     st.stop()
 
 debut, fin = periode
+if debut > fin:
+    st.error("La date de début doit être antérieure ou égale à la date de fin.")
+    st.stop()
 
-# --- Filtrage des données ---
 masque = (
-    (df["Région"] == region)
+    df["Région"].isin(regions_choisies)
     & (df["Date"] >= pd.Timestamp(debut))
     & (df["Date"] <= pd.Timestamp(fin))
 )
 selection = df[masque]
 
 if selection.empty:
-    st.warning("Aucune donnée pour cette sélection.")
+    st.warning("Aucune donnée disponible pour cette sélection.")
     st.stop()
 
-# --- Calcul des indicateurs ---
-# Les valeurs sont des puissances (MW) au pas demi-heure :
-# énergie (MWh) = puissance (MW) x 0,5 h, puis / 1 000 000 pour obtenir des TWh.
-consommation_twh = selection["Consommation (MW)"].sum() * 0.5 / 1_000_000
-production_enr_twh = selection[COLONNES_ENR].sum().sum() * 0.5 / 1_000_000
-taux_enr = production_enr_twh / consommation_twh * 100
-solde_twh = selection["Ech. physiques (MW)"].sum() * 0.5 / 1_000_000
+nb_jours = (fin - debut).days + 1
+mensuel_df = preparer_serie_mensuelle(selection)
+recap_df = preparer_recapitulatif_regional(selection, pop_df, nb_jours)
 
-# --- Affichage des indicateurs ---
-st.subheader(f"{region} : du {debut:%d/%m/%Y} au {fin:%d/%m/%Y}")
-
-col1, col2, col3 = st.columns(3)
-col1.metric("Consommation totale", f"{formater(consommation_twh)} TWh")
-col2.metric(
-    "Taux de couverture EnR",
-    f"{formater(taux_enr, 1)} %",
-    help="Production renouvelable (éolien, solaire, hydraulique, bioénergies) "
-    "divisée par la consommation de la région.",
+csv_export = mensuel_df.to_csv(sep=";", index=False).encode("utf-8-sig")
+st.sidebar.download_button(
+    label="Exporter les données agrégées (CSV)",
+    data=csv_export,
+    file_name=f"eco2mix_selection_{debut:%Y%m%d}_{fin:%Y%m%d}.csv",
+    mime="text/csv",
 )
-col3.metric(
+
+# --- KPIs en tête via src/indicators.py et src/population.py (TB-01 & QC-03) ---
+conso_mwh = compute_total_consumption(selection)
+conso_twh = conso_mwh / 1_000_000
+taux_enr = compute_enr_share(selection, sur_consommation=True)
+echanges = compute_trade_balance(selection)
+solde_twh = echanges["solde_mwh"] / 1_000_000
+sens_solde = "Importateur net" if solde_twh > 0 else "Exportateur net"
+pointe = compute_peak_power(selection)
+
+pop_totale = float(
+    pop_df[pop_df["Région"].isin(regions_choisies)]["Population"].sum()
+)
+conso_hab_an = (
+    conso_mwh * (365.25 / max(nb_jours, 1)) / pop_totale
+    if pop_totale > 0
+    else 0.0
+)
+
+st.subheader(
+    f"Périmètre actif : {', '.join(regions_choisies)} "
+    f"({debut:%d/%m/%Y} → {fin:%d/%m/%Y})"
+)
+
+k1, k2, k3, k4, k5 = st.columns(5)
+k1.metric(
+    "Consommation totale",
+    f"{formater(conso_twh)} TWh",
+    help="Énergie consommée cumulée (Puissance MW × 0,5 h).",
+)
+k2.metric(
+    "Couverture EnR locale",
+    f"{formater(taux_enr, 1)} %",
+    help="Part de la consommation couverte par l'éolien, le solaire, "
+    "l'hydraulique et les bioénergies.",
+)
+k3.metric(
     "Solde des échanges",
     f"{formater(solde_twh)} TWh",
-    help="Positif : la région importe plus qu'elle n'exporte. "
-    "Négatif : elle exporte plus qu'elle n'importe.",
+    delta=sens_solde,
+    delta_color="inverse",
+    help="Positif (> 0) : importateur net. Négatif (< 0) : exportateur net.",
+)
+k4.metric(
+    "Pointe maximale",
+    f"{formater(float(pointe['puissance_max_mw']), 0)} MW",
+    delta=f"{pointe['region']} ({str(pointe['date_heure'])[:10]})",
+    delta_color="off",
+    help="Puissance maximale appelée sur un pas demi-heure.",
+)
+k5.metric(
+    "Intensité / habitant",
+    f"{formater(conso_hab_an)} MWh/hab",
+    delta="annualisé / an",
+    delta_color="off",
+    help="Consommation annualisée (MWh/hab/an) rapportée à la population INSEE 2021.",
 )
 
-if solde_twh > 0:
-    st.write("Sur cette période, la région est **importatrice nette** d'électricité.")
-else:
-    st.write("Sur cette période, la région est **exportatrice nette** d'électricité.")
+st.divider()
 
+# --- Vue 1 : Évolution temporelle mensuelle (TB-03 & TB-04) ---
+st.markdown("### 1. Évolution temporelle de la couverture renouvelable")
+chart_mensuel = (
+    alt.Chart(mensuel_df)
+    .mark_line(point=True, strokeWidth=2.5)
+    .encode(
+        x=alt.X("Mois:T", title="Mois"),
+        y=alt.Y(
+            "Taux couverture EnR (%):Q",
+            title="Taux de couverture EnR (%)",
+            scale=alt.Scale(zero=True),
+        ),
+        color=alt.Color(
+            "Région:N",
+            scale=alt.Scale(scheme="viridis"),
+            legend=alt.Legend(orient="bottom", title="Région"),
+        ),
+        strokeDash=alt.StrokeDash(
+            "Région:N",
+            legend=alt.Legend(orient="bottom", title="Région"),
+        ),
+        tooltip=[
+            alt.Tooltip("Mois:T", title="Mois", format="%Y-%m"),
+            alt.Tooltip("Région:N", title="Région"),
+            alt.Tooltip(
+                "Taux couverture EnR (%):Q",
+                title="Couverture EnR (%)",
+                format=".1f",
+            ),
+            alt.Tooltip("Conso (MWh):Q", title="Conso (MWh)", format=",.0f"),
+            alt.Tooltip(
+                "Prod EnR (MWh):Q", title="Prod EnR (MWh)", format=",.0f"
+            ),
+        ],
+    )
+    .properties(
+        height=360,
+        title=alt.Title(
+            "Forte saisonnalité et écart durable de couverture EnR",
+            subtitle=SOURCE_CHART,
+        ),
+    )
+)
+st.altair_chart(chart_mensuel, width="stretch")
+
+# --- Vue 2 : Comparaison inter-régionale (TB-03 & TB-04) ---
+st.markdown("### 2. Comparaison inter-régionale : intensité par habitant et mix")
+col_g, col_d = st.columns(2)
+
+with col_g:
+    chart_hab = (
+        alt.Chart(recap_df)
+        .mark_bar()
+        .encode(
+            x=alt.X(
+                "Conso (MWh/hab/an):Q",
+                title="Consommation annualisée (MWh/hab/an)",
+                scale=alt.Scale(zero=True),
+            ),
+            y=alt.Y(
+                "Région:N",
+                sort="-x",
+                title=None,
+                axis=alt.Axis(labelLimit=180),
+            ),
+            color=alt.Color(
+                "Région:N",
+                scale=alt.Scale(scheme="viridis"),
+                legend=None,
+            ),
+            tooltip=[
+                alt.Tooltip("Région:N", title="Région"),
+                alt.Tooltip(
+                    "Conso (MWh/hab/an):Q",
+                    title="MWh / hab / an",
+                    format=".2f",
+                ),
+                alt.Tooltip(
+                    "Population INSEE:Q", title="Population", format=",.0f"
+                ),
+            ],
+        )
+        .properties(
+            height=340,
+            title=alt.Title(
+                "Intensité par habitant plus élevée hors Île-de-France",
+                subtitle=SOURCE_CHART,
+            ),
+        )
+    )
+    st.altair_chart(chart_hab, width="stretch")
+
+with col_d:
+    filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
+    mix_long = recap_df.melt(
+        id_vars=["Région"],
+        value_vars=filieres_twh,
+        var_name="Filière",
+        value_name="Production (TWh)",
+    )
+    mix_long["Filière"] = mix_long["Filière"].str.replace(" (TWh)", "", regex=False)
+
+    chart_mix = (
+        alt.Chart(mix_long)
+        .mark_bar()
+        .encode(
+            x=alt.X(
+                "Région:N",
+                title=None,
+                axis=alt.Axis(labelAngle=-15, labelLimit=180),
+            ),
+            y=alt.Y(
+                "Production (TWh):Q",
+                title="Production cumulée (TWh)",
+                scale=alt.Scale(zero=True),
+            ),
+            color=alt.Color(
+                "Filière:N",
+                scale=alt.Scale(scheme="viridis"),
+                legend=alt.Legend(orient="bottom", columns=3, title="Filière"),
+            ),
+            tooltip=[
+                alt.Tooltip("Région:N", title="Région"),
+                alt.Tooltip("Filière:N", title="Filière"),
+                alt.Tooltip(
+                    "Production (TWh):Q", title="Production (TWh)", format=".2f"
+                ),
+            ],
+        )
+        .properties(
+            height=340,
+            title=alt.Title(
+                "Déficit local en IDF face au pilier nucléaire/hydro",
+                subtitle=SOURCE_CHART,
+            ),
+        )
+    )
+    st.altair_chart(chart_mix, width="stretch")
+
+# --- Vue 3 : Profil horaire de dépendance Hiver vs Été (TB-03 & TB-04) ---
+st.markdown("### 3. Profil horaire de dépendance inter-régionale (0h–23h)")
+profil_df = construire_profil_horaire(selection)
+if profil_df.empty:
+    st.info(
+        "La période filtrée ne couvre ni les mois d'hiver (Déc–Fév) ni les mois "
+        "d'été (Juin–Août) pour tracer le profil horaire saisonnier."
+    )
+else:
+    courbes = (
+        alt.Chart(profil_df)
+        .mark_line(strokeWidth=2.5)
+        .encode(
+            x=alt.X(
+                "Heure_num:Q",
+                title="Heure de la journée (h)",
+                scale=alt.Scale(domain=[0, 23.5]),
+            ),
+            y=alt.Y(
+                "Solde moyen (MW):Q",
+                title="Solde moyen (MW) — >0 Import / <0 Export",
+            ),
+            color=alt.Color(
+                "Région:N",
+                scale=alt.Scale(scheme="viridis"),
+                legend=alt.Legend(orient="bottom", title="Région"),
+            ),
+            strokeDash=alt.StrokeDash(
+                "Saison:N",
+                legend=alt.Legend(orient="bottom", title="Saison"),
+            ),
+            tooltip=[
+                alt.Tooltip("Heure:N", title="Heure"),
+                alt.Tooltip("Région:N", title="Région"),
+                alt.Tooltip("Saison:N", title="Saison"),
+                alt.Tooltip(
+                    "Solde moyen (MW):Q",
+                    title="Solde moyen (MW)",
+                    format=",.0f",
+                ),
+            ],
+        )
+    )
+    ligne_zero = (
+        alt.Chart(profil_df)
+        .mark_rule(color="black", strokeDash=[4, 4])
+        .encode(y=alt.datum(0))
+    )
+    chart_profil = (courbes + ligne_zero).properties(
+        height=380,
+        title=alt.Title(
+            "Pointe de dépendance hivernale à 19h en Île-de-France",
+            subtitle=SOURCE_CHART,
+        ),
+    )
+    st.altair_chart(chart_profil, width="stretch")
+
+# --- Vue Détail par région et filière (TB-07) ---
+with st.expander("Tableau détaillé par région et filière", expanded=False):
+    st.dataframe(recap_df, width="stretch", hide_index=True)
+
+# --- Encart Limites & Précautions méthodologiques (TB-05) ---
+with st.expander(
+    "Limites des données et précautions méthodologiques", expanded=True
+):
+    st.info(
+        "- **Statut de consolidation :** Les données 2021–2024 sont "
+        "`Données définitives` alors que 2025–2026 restent `Données consolidées` "
+        "(susceptibles d'ajustements mineurs par RTE).\n"
+        "- **Anomalie ponctuelle documentée :** En Île-de-France, le créneau "
+        "consolidé du **23/08/2026 à 18h00** présente une valeur aberrante "
+        "(`Consommation = 0 MW`, `Ech. physiques = -6 722 MW`), expliquant un "
+        "taux d'importation net réel de **99,998 %** sur la période.\n"
+        "- **Référentiel démographique INSEE :** Les populations municipales "
+        "légales du recensement **2021** sont appliquées uniformément à toute la "
+        "période 2021–2026.\n"
+        "- **Filières structurellement absentes :** L'absence de réacteurs "
+        "nucléaires en Île-de-France génère des `NaN` légitimes sur les taux de "
+        "charge (non assimilés à des pannes).\n"
+        "- **Facteur de confusion météorologique :** La corrélation négative "
+        "entre production solaire et consommation s'explique par la "
+        "thermosensibilité hivernale (~2 400 MW/°C en France), sans lien causal "
+        "direct.\n"
+        "- **Périmètre strictement descriptif :** Aucun modèle prédictif ni "
+        "d'apprentissage automatique n'est utilisé."
+    )
+
+# --- Pied de page réglementaire (TB-04 & Section 13) ---
 st.caption(
-    "Source : éCO2mix régional consolidé et définitif (RTE / ODRE), "
-    "Licence Ouverte Etalab 2.0."
+    f"Producteurs : RTE (éCO2mix régional consolidé et définitif) & INSEE "
+    f"(Recensement de la population 2021) | Licence Ouverte Etalab 2.0 | "
+    f"Dernière date disponible dans les données : {date_max_reelle:%d/%m/%Y}."
 )
