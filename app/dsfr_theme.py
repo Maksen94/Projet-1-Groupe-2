@@ -1,6 +1,9 @@
 """Composants et styles DSFR (Système de Design de l'État) hors-ligne."""
 
+import base64
 import html
+from functools import lru_cache
+from pathlib import Path
 
 import altair as alt
 import streamlit as st
@@ -22,9 +25,43 @@ POLICE_DSFR = (
 )
 POLICE_ALTAIR = "Marianne, Segoe UI, Helvetica Neue, Arial, sans-serif"
 
+DOSSIER_ASSETS = Path(__file__).resolve().parent / "assets"
+LOGOS_REGIONS: dict[str, str] = {
+    "Île-de-France": "region_idf.webp",
+    "Auvergne-Rhône-Alpes": "region_aura.png",
+    "Occitanie": "region_occitanie.webp",
+}
+MIME_PAR_EXTENSION = {
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+
+
+@lru_cache(maxsize=16)
+def charger_logo_data_uri(nom_fichier: str) -> str:
+    """Charge un logo local en Data URI base64 pour un rendu hors-ligne."""
+    chemin = DOSSIER_ASSETS / nom_fichier
+    if not chemin.is_file():
+        return ""
+    mime = MIME_PAR_EXTENSION.get(chemin.suffix.lower(), "image/png")
+    contenu_b64 = base64.b64encode(chemin.read_bytes()).decode("ascii")
+    return f"data:{mime};base64,{contenu_b64}"
+
 
 def bloc_marque_html(compact: bool = False) -> str:
-    """Génère le Bloc Marque République Française officiel en SVG inline."""
+    """Génère le Bloc Marque République Française (PNG officiel ou fallback SVG)."""
+    uri_officiel = charger_logo_data_uri("republique_francaise.png")
+    if uri_officiel:
+        classe_img = (
+            "fr-logo-img fr-logo-img--compact" if compact else "fr-logo-img"
+        )
+        return (
+            f'<img class="{classe_img}" src="{uri_officiel}" '
+            'alt="République Française" />'
+        )
+
     classe = "fr-logo fr-logo--compact" if compact else "fr-logo"
     largeur_svg = 34 if compact else 44
     hauteur_svg = 14 if compact else 18
@@ -61,13 +98,30 @@ html, body, [class*="css"], .stApp {{
     display: none;
 }}
 
+header[data-testid="stHeader"] {{
+    background: rgba(255, 255, 255, 0.9);
+    height: 2.6rem;
+}}
+
 .block-container {{
-    padding-top: 1rem;
+    padding-top: 2.85rem !important;
     padding-bottom: 2.5rem;
     max-width: 1280px;
 }}
 
 /* Bloc Marque officiel */
+.fr-logo-img {{
+    height: 76px;
+    width: auto;
+    object-fit: contain;
+    display: block;
+    flex-shrink: 0;
+}}
+
+.fr-logo-img--compact {{
+    height: 60px;
+}}
+
 .fr-logo {{
     display: inline-flex;
     flex-direction: column;
@@ -108,20 +162,20 @@ html, body, [class*="css"], .stApp {{
     border-top: 4px solid {BLEU_FRANCE};
     border-bottom: 1px solid {BORDURE_GRISE};
     box-shadow: 0 4px 12px rgba(0, 0, 18, 0.06);
-    padding: 1rem 1.5rem;
+    padding: 0.9rem 1.4rem;
     margin-bottom: 0.75rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1.5rem;
+    gap: 1.25rem;
     flex-wrap: wrap;
 }}
 
 .fr-header__brand {{
     display: flex;
     align-items: center;
-    gap: 1.25rem;
-    flex: 1 1 540px;
+    gap: 1.15rem;
+    flex: 1 1 480px;
 }}
 
 .fr-header__separator {{
@@ -132,7 +186,7 @@ html, body, [class*="css"], .stApp {{
 
 .fr-header__service-title {{
     margin: 0;
-    font-size: 1.35rem;
+    font-size: 1.32rem;
     font-weight: 700;
     line-height: 1.25;
     color: {TEXTE_TITRE};
@@ -140,21 +194,37 @@ html, body, [class*="css"], .stApp {{
 
 .fr-header__service-tagline {{
     margin: 0.2rem 0 0 0;
-    font-size: 0.88rem;
+    font-size: 0.86rem;
     color: {TEXTE_SECONDAIRE};
+}}
+
+.fr-header__right {{
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    flex-wrap: wrap;
+}}
+
+.fr-partner-logo {{
+    height: 44px;
+    width: auto;
+    object-fit: contain;
+    display: block;
+    padding-right: 0.85rem;
+    border-right: 1px solid {BORDURE_GRISE};
 }}
 
 .fr-header__badges {{
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
     flex-wrap: wrap;
 }}
 
 .fr-pill {{
     display: inline-block;
     padding: 0.28rem 0.7rem;
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.02em;
@@ -182,26 +252,66 @@ html, body, [class*="css"], .stApp {{
     font-weight: 600;
 }}
 
-/* Bandeau de périmètre actif */
+/* Bandeau de périmètre actif + logos régionaux dynamiques */
 .fr-perimeter-bar {{
     background-color: {BLEU_FRANCE_FOND};
     border-left: 4px solid {BLEU_FRANCE};
     border-radius: 0;
-    padding: 0.65rem 1rem;
+    padding: 0.7rem 1rem;
     margin-bottom: 1rem;
+    font-size: 0.88rem;
+    color: {TEXTE_TITRE};
+}}
+
+.fr-perimeter-bar__top {{
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
     flex-wrap: wrap;
-    font-size: 0.88rem;
-    color: {TEXTE_TITRE};
 }}
 
 .fr-perimeter-bar__meta {{
     font-size: 0.8rem;
     color: {TEXTE_SECONDAIRE};
     font-variant-numeric: tabular-nums;
+}}
+
+.fr-regions-strip {{
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    margin-top: 0.6rem;
+    width: 100%;
+}}
+
+.fr-region-logo-card {{
+    background-color: #FFFFFF;
+    border: 1px solid {BORDURE_GRISE};
+    border-bottom: 2px solid {BLEU_FRANCE};
+    padding: 0.35rem 0.75rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}}
+
+.fr-region-logo-img {{
+    max-height: 36px;
+    max-width: 155px;
+    width: auto;
+    object-fit: contain;
+    display: block;
+}}
+
+.fr-region-pill {{
+    background-color: #FFFFFF;
+    border: 1px solid {BLEU_FRANCE_BORDURE};
+    border-bottom: 2px solid {BLEU_FRANCE};
+    color: {BLEU_FRANCE};
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 0.4rem 0.75rem;
 }}
 
 /* Grille KPI DSFR (5 tuiles) */
@@ -263,6 +373,10 @@ html, body, [class*="css"], .stApp {{
     text-transform: uppercase;
     letter-spacing: 0.02em;
     border-radius: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
 }}
 
 .fr-badge-info {{
@@ -280,34 +394,53 @@ html, body, [class*="css"], .stApp {{
     color: #B34000;
 }}
 
-/* Onglets Streamlit -> style DSFR */
-[data-baseweb="tab-list"] {{
-    gap: 0.35rem;
-    border-bottom: 1px solid {BORDURE_GRISE};
-    padding-bottom: 0;
-    margin-bottom: 1rem;
+/* Onglets Streamlit -> style DSFR (spécificité renforcée) */
+.stTabs [data-baseweb="tab-list"] {{
+    gap: 0.35rem !important;
+    border-bottom: 1px solid {BORDURE_GRISE} !important;
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
 }}
 
-[data-baseweb="tab"] {{
-    background-color: {BLEU_FRANCE_BORDURE};
-    color: {TEXTE_TITRE};
+.stTabs button[data-baseweb="tab"] {{
+    background-color: {BLEU_FRANCE_BORDURE} !important;
+    color: {TEXTE_TITRE} !important;
     border-radius: 0 !important;
-    border: 1px solid {BORDURE_GRISE};
-    border-bottom: none;
-    padding: 0.6rem 1.05rem;
-    font-weight: 600;
-    font-size: 0.9rem;
+    border: 1px solid {BORDURE_GRISE} !important;
+    border-bottom: none !important;
+    padding: 0.55rem 1rem !important;
+    font-weight: 600 !important;
+    font-size: 0.9rem !important;
+    height: auto !important;
 }}
 
-[data-baseweb="tab"][aria-selected="true"] {{
+.stTabs button[data-baseweb="tab"] p {{
+    font-weight: inherit !important;
+    color: inherit !important;
+    margin: 0 !important;
+}}
+
+.stTabs button[data-baseweb="tab"][aria-selected="true"] {{
     background-color: #FFFFFF !important;
     color: {BLEU_FRANCE} !important;
     border-top: 3px solid {BLEU_FRANCE} !important;
-    font-weight: 700;
+    font-weight: 700 !important;
 }}
 
-[data-baseweb="tab-highlight"] {{
-    display: none;
+.stTabs [data-baseweb="tab-highlight"] {{
+    display: none !important;
+}}
+
+.stTabs [data-baseweb="tab-panel"] {{
+    padding-top: 1.25rem !important;
+    overflow: visible !important;
+}}
+
+[data-testid="stVegaLiteChart"],
+[data-testid="stVegaLiteChart"] > div,
+.vega-embed {{
+    overflow: visible !important;
+    padding-top: 0.4rem;
 }}
 
 /* Barre latérale */
@@ -425,10 +558,17 @@ def afficher_entete_dsfr(
     sous_titre: str,
     periode_label: str,
 ) -> None:
-    """Affiche l'en-tête République Française et le fil d'Ariane."""
+    """Affiche l'en-tête République Française, partenaire et fil d'Ariane."""
     titre_safe = html.escape(titre)
     sous_titre_safe = html.escape(sous_titre)
     periode_safe = html.escape(periode_label)
+    uri_mediateur = charger_logo_data_uri("mediateur_energie.png")
+    partenaire_html = (
+        f'<img class="fr-partner-logo" src="{uri_mediateur}" '
+        'alt="Le médiateur national de l\'énergie" />'
+        if uri_mediateur
+        else ""
+    )
     bloc_html = f"""
 <header class="fr-header">
   <div class="fr-header__brand">
@@ -439,9 +579,12 @@ def afficher_entete_dsfr(
       <p class="fr-header__service-tagline">{sous_titre_safe}</p>
     </div>
   </div>
-  <div class="fr-header__badges">
-    <span class="fr-pill">{periode_safe}</span>
-    <span class="fr-pill fr-pill--neutral">Analyse descriptive</span>
+  <div class="fr-header__right">
+    {partenaire_html}
+    <div class="fr-header__badges">
+      <span class="fr-pill">{periode_safe}</span>
+      <span class="fr-pill fr-pill--neutral">Analyse descriptive</span>
+    </div>
   </div>
 </header>
 <nav class="fr-breadcrumb" aria-label="Fil d'Ariane">
@@ -458,20 +601,41 @@ def afficher_bandeau_perimetre(
     fin_str: str,
     nb_lignes: int,
 ) -> None:
-    """Affiche le bandeau Bleu France résumant le périmètre filtré."""
+    """Affiche le périmètre filtré et les logos des régions sélectionnées."""
     regions_safe = html.escape(", ".join(regions))
     debut_safe = html.escape(debut_str)
     fin_safe = html.escape(fin_str)
     nb_formate = f"{nb_lignes:,}".replace(",", " ")
+
+    vignettes_regions: list[str] = []
+    for region in regions:
+        nom_safe = html.escape(region)
+        fichier_logo = LOGOS_REGIONS.get(region)
+        uri_region = charger_logo_data_uri(fichier_logo) if fichier_logo else ""
+        if uri_region:
+            vignettes_regions.append(
+                f'<div class="fr-region-logo-card" title="{nom_safe}">'
+                f'<img class="fr-region-logo-img" src="{uri_region}" '
+                f'alt="Logo {nom_safe}" />'
+                "</div>"
+            )
+        else:
+            vignettes_regions.append(
+                f'<span class="fr-region-pill">{nom_safe}</span>'
+            )
+
     bandeau_html = f"""
 <div class="fr-perimeter-bar">
-  <div>
-    <strong>Périmètre actif :</strong> {regions_safe}
-    &nbsp;|&nbsp; Du <strong>{debut_safe}</strong> au <strong>{fin_safe}</strong>
+  <div class="fr-perimeter-bar__top">
+    <div>
+      <strong>Périmètre actif :</strong> {regions_safe}
+      &nbsp;|&nbsp; Du <strong>{debut_safe}</strong> au <strong>{fin_safe}</strong>
+    </div>
+    <div class="fr-perimeter-bar__meta">
+      {nb_formate} relevés demi-horaires analysés
+    </div>
   </div>
-  <div class="fr-perimeter-bar__meta">
-    {nb_formate} relevés demi-horaires analysés
-  </div>
+  <div class="fr-regions-strip">{"".join(vignettes_regions)}</div>
 </div>
 """
     st.markdown(bandeau_html, unsafe_allow_html=True)
@@ -549,9 +713,12 @@ def afficher_pied_de_page_dsfr(date_max_str: str) -> None:
 def configurer_altair_dsfr(
     chart: alt.Chart | alt.LayerChart,
 ) -> alt.Chart | alt.LayerChart:
-    """Applique la typographie, les axes et les titres DSFR à un graphique."""
+    """Applique la typographie, les marges, les axes et les titres DSFR."""
     return (
-        chart.properties(background="#FFFFFF")
+        chart.properties(
+            background="#FFFFFF",
+            padding={"top": 32, "left": 10, "right": 16, "bottom": 10},
+        )
         .configure_view(stroke=None)
         .configure_title(
             font=POLICE_ALTAIR,
@@ -561,8 +728,9 @@ def configurer_altair_dsfr(
             subtitleFont=POLICE_ALTAIR,
             subtitleFontSize=12,
             subtitleColor=TEXTE_SECONDAIRE,
+            subtitlePadding=4,
             anchor="start",
-            offset=12,
+            offset=10,
         )
         .configure_axis(
             labelFont=POLICE_ALTAIR,

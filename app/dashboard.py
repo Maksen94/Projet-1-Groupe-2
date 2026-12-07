@@ -300,7 +300,7 @@ afficher_kpis_dsfr(
         {
             "label": "Couverture EnR locale",
             "valeur": f"{formater(taux_enr, 1)} %",
-            "badge": "Éolien · Solaire · Hydro · Bio",
+            "badge": "4 filières EnR",
             "variante": "info",
             "aide": (
                 "Part de la consommation couverte par l'éolien, le solaire, "
