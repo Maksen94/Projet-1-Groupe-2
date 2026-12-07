@@ -31,6 +31,21 @@ LOGOS_REGIONS: dict[str, str] = {
     "Auvergne-Rhône-Alpes": "region_aura.png",
     "Occitanie": "region_occitanie.webp",
 }
+DESCRIPTIONS_REGIONS: dict[str, str] = {
+    "Île-de-France": (
+        "Territoire très dense (~19 % de la population), sans parc nucléaire : "
+        "forte demande tertiaire/résidentielle et dépendance structurelle aux "
+        "importations."
+    ),
+    "Auvergne-Rhône-Alpes": (
+        "Premier producteur national (parc nucléaire et hydroélectrique majeur), "
+        "territoire structurellement exportateur net d'électricité."
+    ),
+    "Occitanie": (
+        "Territoire moteur de la transition renouvelable grâce à un fort gisement "
+        "solaire photovoltaïque, éolien et hydroélectrique."
+    ),
+}
 MIME_PAR_EXTENSION = {
     ".png": "image/png",
     ".webp": "image/webp",
@@ -111,7 +126,7 @@ header[data-testid="stHeader"] {{
 
 /* Bloc Marque officiel */
 .fr-logo-img {{
-    height: 76px;
+    height: 108px;
     width: auto;
     object-fit: contain;
     display: block;
@@ -119,7 +134,7 @@ header[data-testid="stHeader"] {{
 }}
 
 .fr-logo-img--compact {{
-    height: 60px;
+    height: 82px;
 }}
 
 .fr-logo {{
@@ -162,7 +177,7 @@ header[data-testid="stHeader"] {{
     border-top: 4px solid {BLEU_FRANCE};
     border-bottom: 1px solid {BORDURE_GRISE};
     box-shadow: 0 4px 12px rgba(0, 0, 18, 0.06);
-    padding: 0.9rem 1.4rem;
+    padding: 0.95rem 1.5rem;
     margin-bottom: 0.75rem;
     display: flex;
     align-items: center;
@@ -174,7 +189,7 @@ header[data-testid="stHeader"] {{
 .fr-header__brand {{
     display: flex;
     align-items: center;
-    gap: 1.15rem;
+    gap: 1.25rem;
     flex: 1 1 480px;
 }}
 
@@ -186,9 +201,9 @@ header[data-testid="stHeader"] {{
 
 .fr-header__service-title {{
     margin: 0;
-    font-size: 1.32rem;
-    font-weight: 700;
-    line-height: 1.25;
+    font-size: 1.48rem;
+    font-weight: 800;
+    line-height: 1.2;
     color: {TEXTE_TITRE};
 }}
 
@@ -196,22 +211,6 @@ header[data-testid="stHeader"] {{
     margin: 0.2rem 0 0 0;
     font-size: 0.86rem;
     color: {TEXTE_SECONDAIRE};
-}}
-
-.fr-header__right {{
-    display: flex;
-    align-items: center;
-    gap: 0.9rem;
-    flex-wrap: wrap;
-}}
-
-.fr-partner-logo {{
-    height: 44px;
-    width: auto;
-    object-fit: contain;
-    display: block;
-    padding-right: 0.85rem;
-    border-right: 1px solid {BORDURE_GRISE};
 }}
 
 .fr-header__badges {{
@@ -252,18 +251,15 @@ header[data-testid="stHeader"] {{
     font-weight: 600;
 }}
 
-/* Bandeau de périmètre actif + logos régionaux dynamiques */
+/* Bandeau de périmètre actif */
 .fr-perimeter-bar {{
     background-color: {BLEU_FRANCE_FOND};
     border-left: 4px solid {BLEU_FRANCE};
     border-radius: 0;
-    padding: 0.7rem 1rem;
-    margin-bottom: 1rem;
+    padding: 0.65rem 1rem;
+    margin-bottom: 0.9rem;
     font-size: 0.88rem;
     color: {TEXTE_TITRE};
-}}
-
-.fr-perimeter-bar__top {{
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -277,41 +273,125 @@ header[data-testid="stHeader"] {{
     font-variant-numeric: tabular-nums;
 }}
 
-.fr-regions-strip {{
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    flex-wrap: wrap;
-    margin-top: 0.6rem;
-    width: 100%;
+/* Fiches régionales cliquables (résumé au clic sans rechargement) */
+.fr-regions-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 0.85rem;
+    align-items: start;
+    margin-bottom: 1.15rem;
 }}
 
-.fr-region-logo-card {{
+.fr-region-accordion {{
     background-color: #FFFFFF;
     border: 1px solid {BORDURE_GRISE};
-    border-bottom: 2px solid {BLEU_FRANCE};
-    padding: 0.35rem 0.75rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
+    border-left: 4px solid {BLEU_FRANCE};
+    border-radius: 0;
 }}
 
-.fr-region-logo-img {{
-    max-height: 36px;
+.fr-region-summary {{
+    list-style: none;
+    cursor: pointer;
+    padding: 0.65rem 0.9rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    transition: background-color 0.15s ease;
+}}
+
+.fr-region-summary::-webkit-details-marker {{
+    display: none;
+}}
+
+.fr-region-summary:hover {{
+    background-color: {BLEU_FRANCE_FOND};
+}}
+
+.fr-region-logo {{
+    max-height: 38px;
     max-width: 155px;
     width: auto;
     object-fit: contain;
     display: block;
 }}
 
-.fr-region-pill {{
-    background-color: #FFFFFF;
-    border: 1px solid {BLEU_FRANCE_BORDURE};
-    border-bottom: 2px solid {BLEU_FRANCE};
-    color: {BLEU_FRANCE};
-    font-size: 0.8rem;
+.fr-region-name {{
+    font-size: 0.92rem;
     font-weight: 700;
-    padding: 0.4rem 0.75rem;
+    color: {TEXTE_TITRE};
+}}
+
+.fr-region-summary__right {{
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}}
+
+.fr-region-chevron {{
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: {BLEU_FRANCE};
+    white-space: nowrap;
+}}
+
+.fr-region-chevron::after {{
+    content: "Résumé ▾";
+}}
+
+.fr-region-accordion[open] .fr-region-chevron::after {{
+    content: "Fermer ▴";
+}}
+
+.fr-region-body {{
+    border-top: 1px solid #EEEEEE;
+    padding: 0.85rem 1rem;
+    background-color: #FFFFFF;
+}}
+
+.fr-region-body__title {{
+    margin: 0 0 0.25rem 0;
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: {TEXTE_TITRE};
+}}
+
+.fr-region-body__sub {{
+    margin: 0 0 0.5rem 0;
+    font-size: 0.78rem;
+    color: {BLEU_FRANCE};
+    font-weight: 600;
+}}
+
+.fr-region-desc {{
+    margin: 0 0 0.75rem 0;
+    font-size: 0.82rem;
+    color: {TEXTE_COURANT};
+    line-height: 1.45;
+}}
+
+.fr-region-stats {{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 0.75rem;
+    background-color: {FOND_ALT};
+    padding: 0.65rem 0.75rem;
+    border: 1px solid #EAEAEA;
+}}
+
+.fr-region-stat-label {{
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: {TEXTE_SECONDAIRE};
+}}
+
+.fr-region-stat-value {{
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: {TEXTE_TITRE};
+    font-variant-numeric: tabular-nums;
 }}
 
 /* Grille KPI DSFR (5 tuiles) */
@@ -394,7 +474,7 @@ header[data-testid="stHeader"] {{
     color: #B34000;
 }}
 
-/* Onglets Streamlit -> style DSFR (spécificité renforcée) */
+/* Onglets Streamlit -> style DSFR */
 .stTabs [data-baseweb="tab-list"] {{
     gap: 0.35rem !important;
     border-bottom: 1px solid {BORDURE_GRISE} !important;
@@ -555,18 +635,15 @@ header[data-testid="stHeader"] {{
 
 def afficher_entete_dsfr(
     titre: str,
-    sous_titre: str,
-    periode_label: str,
+    sous_titre: str = "",
+    periode_label: str = "Données officielles · 2021–2026",
 ) -> None:
-    """Affiche l'en-tête République Française, partenaire et fil d'Ariane."""
+    """Affiche l'en-tête République Française et le fil d'Ariane."""
     titre_safe = html.escape(titre)
-    sous_titre_safe = html.escape(sous_titre)
     periode_safe = html.escape(periode_label)
-    uri_mediateur = charger_logo_data_uri("mediateur_energie.png")
-    partenaire_html = (
-        f'<img class="fr-partner-logo" src="{uri_mediateur}" '
-        'alt="Le médiateur national de l\'énergie" />'
-        if uri_mediateur
+    sous_titre_html = (
+        f'<p class="fr-header__service-tagline">{html.escape(sous_titre)}</p>'
+        if sous_titre
         else ""
     )
     bloc_html = f"""
@@ -576,15 +653,12 @@ def afficher_entete_dsfr(
     <div class="fr-header__separator"></div>
     <div>
       <p class="fr-header__service-title">{titre_safe}</p>
-      <p class="fr-header__service-tagline">{sous_titre_safe}</p>
+      {sous_titre_html}
     </div>
   </div>
-  <div class="fr-header__right">
-    {partenaire_html}
-    <div class="fr-header__badges">
-      <span class="fr-pill">{periode_safe}</span>
-      <span class="fr-pill fr-pill--neutral">Analyse descriptive</span>
-    </div>
+  <div class="fr-header__badges">
+    <span class="fr-pill">{periode_safe}</span>
+    <span class="fr-pill fr-pill--neutral">Analyse descriptive</span>
   </div>
 </header>
 <nav class="fr-breadcrumb" aria-label="Fil d'Ariane">
@@ -601,44 +675,87 @@ def afficher_bandeau_perimetre(
     fin_str: str,
     nb_lignes: int,
 ) -> None:
-    """Affiche le périmètre filtré et les logos des régions sélectionnées."""
+    """Affiche le bandeau Bleu France résumant le périmètre filtré."""
     regions_safe = html.escape(", ".join(regions))
     debut_safe = html.escape(debut_str)
     fin_safe = html.escape(fin_str)
     nb_formate = f"{nb_lignes:,}".replace(",", " ")
-
-    vignettes_regions: list[str] = []
-    for region in regions:
-        nom_safe = html.escape(region)
-        fichier_logo = LOGOS_REGIONS.get(region)
-        uri_region = charger_logo_data_uri(fichier_logo) if fichier_logo else ""
-        if uri_region:
-            vignettes_regions.append(
-                f'<div class="fr-region-logo-card" title="{nom_safe}">'
-                f'<img class="fr-region-logo-img" src="{uri_region}" '
-                f'alt="Logo {nom_safe}" />'
-                "</div>"
-            )
-        else:
-            vignettes_regions.append(
-                f'<span class="fr-region-pill">{nom_safe}</span>'
-            )
-
     bandeau_html = f"""
 <div class="fr-perimeter-bar">
-  <div class="fr-perimeter-bar__top">
-    <div>
-      <strong>Périmètre actif :</strong> {regions_safe}
-      &nbsp;|&nbsp; Du <strong>{debut_safe}</strong> au <strong>{fin_safe}</strong>
-    </div>
-    <div class="fr-perimeter-bar__meta">
-      {nb_formate} relevés demi-horaires analysés
-    </div>
+  <div>
+    <strong>Périmètre actif :</strong> {regions_safe}
+    &nbsp;|&nbsp; Du <strong>{debut_safe}</strong> au <strong>{fin_safe}</strong>
   </div>
-  <div class="fr-regions-strip">{"".join(vignettes_regions)}</div>
+  <div class="fr-perimeter-bar__meta">
+    {nb_formate} relevés demi-horaires analysés
+  </div>
 </div>
 """
     st.markdown(bandeau_html, unsafe_allow_html=True)
+
+
+def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
+    """Affiche des cartes-logos régionales cliquables avec résumé au clic."""
+    cartes_html: list[str] = []
+    for fiche in fiches:
+        nom = fiche.get("nom", "")
+        nom_safe = html.escape(nom)
+        fichier_logo = LOGOS_REGIONS.get(nom)
+        uri_logo = charger_logo_data_uri(fichier_logo) if fichier_logo else ""
+        if uri_logo:
+            entete_region = (
+                f'<img class="fr-region-logo" src="{uri_logo}" '
+                f'alt="Logo {nom_safe}" />'
+            )
+        else:
+            entete_region = f'<span class="fr-region-name">{nom_safe}</span>'
+
+        variante = fiche.get("variante_solde", "info")
+        if variante not in {"info", "success", "warning"}:
+            variante = "info"
+        sens_safe = html.escape(fiche.get("sens_solde", ""))
+        filiere_safe = html.escape(fiche.get("filiere_dominante", ""))
+        desc_safe = html.escape(
+            DESCRIPTIONS_REGIONS.get(
+                nom,
+                "Profil énergétique régional issu des données RTE éCO2mix et INSEE.",
+            )
+        )
+        stats = [
+            ("Population INSEE", fiche.get("population", "-")),
+            ("Consommation", fiche.get("conso", "-")),
+            ("Intensité / hab", fiche.get("conso_hab", "-")),
+            ("Couverture EnR", fiche.get("taux_enr", "-")),
+            ("Solde échanges", fiche.get("solde", "-")),
+            ("Pointe max", fiche.get("pointe", "-")),
+        ]
+        stats_html = "".join(
+            f'<div><div class="fr-region-stat-label">{html.escape(k)}</div>'
+            f'<div class="fr-region-stat-value">{html.escape(v)}</div></div>'
+            for k, v in stats
+        )
+        cartes_html.append(
+            '<details class="fr-region-accordion">'
+            '<summary class="fr-region-summary">'
+            f"{entete_region}"
+            '<span class="fr-region-summary__right">'
+            f'<span class="fr-badge fr-badge-{variante}">{sens_safe}</span>'
+            '<span class="fr-region-chevron"></span>'
+            "</span>"
+            "</summary>"
+            '<div class="fr-region-body">'
+            f'<p class="fr-region-body__title">{nom_safe}</p>'
+            f'<p class="fr-region-body__sub">Filière dominante : {filiere_safe}</p>'
+            f'<p class="fr-region-desc">{desc_safe}</p>'
+            f'<div class="fr-region-stats">{stats_html}</div>'
+            "</div>"
+            "</details>"
+        )
+
+    st.markdown(
+        f'<div class="fr-regions-grid">{"".join(cartes_html)}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 def afficher_kpis_dsfr(cartes: list[dict[str, str]]) -> None:

@@ -21,6 +21,7 @@ from app.dsfr_theme import (
     afficher_bandeau_perimetre,
     afficher_callout_dsfr,
     afficher_entete_dsfr,
+    afficher_fiches_regions_dsfr,
     afficher_kpis_dsfr,
     afficher_pied_de_page_dsfr,
     configurer_altair_dsfr,
@@ -178,10 +179,7 @@ def construire_profil_horaire(df_sel: pd.DataFrame) -> pd.DataFrame:
 # --- En-tête institutionnel DSFR ---
 afficher_entete_dsfr(
     titre="Observatoire régional du mix électrique",
-    sous_titre=(
-        "Agence Régionale de l'Énergie et du Climat (AREC) — "
-        "Autonomie renouvelable et dépendance inter-régionale"
-    ),
+    sous_titre="",
     periode_label="Données officielles · 2021–2026",
 )
 
@@ -287,6 +285,41 @@ afficher_bandeau_perimetre(
     f"{fin:%d/%m/%Y}",
     len(selection),
 )
+
+recap_par_region = recap_df.set_index("Région")
+filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
+fiches_regions: list[dict[str, str]] = []
+for reg in regions_choisies:
+    if reg not in recap_par_region.index:
+        continue
+    ligne = recap_par_region.loc[reg]
+    solde_reg = float(ligne["Solde échanges (TWh)"])
+    serie_filieres = ligne[filieres_twh].astype(float)
+    filiere_dom = (
+        str(serie_filieres.idxmax()).replace(" (TWh)", "")
+        if serie_filieres.max() > 0
+        else "Aucune"
+    )
+    fiches_regions.append(
+        {
+            "nom": str(reg),
+            "population": f"{int(ligne['Population INSEE']):,}".replace(",", " "),
+            "conso": f"{formater(float(ligne['Conso (TWh)']))} TWh",
+            "conso_hab": (
+                f"{formater(float(ligne['Conso (MWh/hab/an)']))} MWh/hab"
+            ),
+            "taux_enr": f"{formater(float(ligne['Taux EnR (%)']), 1)} %",
+            "solde": f"{formater(solde_reg)} TWh",
+            "sens_solde": (
+                "Importateur net" if solde_reg > 0 else "Exportateur net"
+            ),
+            "variante_solde": "warning" if solde_reg > 0 else "success",
+            "pointe": f"{formater(float(ligne['Pointe max (MW)']), 0)} MW",
+            "filiere_dominante": filiere_dom,
+        }
+    )
+if fiches_regions:
+    afficher_fiches_regions_dsfr(fiches_regions)
 
 afficher_kpis_dsfr(
     [
@@ -446,7 +479,6 @@ with onglet_mix:
         st.altair_chart(configurer_altair_dsfr(chart_hab), width="stretch")
 
     with col_d:
-        filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
         mix_long = recap_df.melt(
             id_vars=["Région"],
             value_vars=filieres_twh,
