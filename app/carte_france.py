@@ -22,6 +22,14 @@ COULEURS_FILIERES: dict[str, str] = {
     "Nucléaire": "#000091",
     "Thermique": "#7F8C8D",
 }
+LIBELLES_FILIERES: dict[str, str] = {
+    "Hydraulique": "Hydraulique (barrages)",
+    "Solaire": "Solaire",
+    "Eolien": "Éolien",
+    "Bioénergies": "Bioénergies (bois, biogaz, déchets)",
+    "Nucléaire": "Nucléaire",
+    "Thermique": "Thermique (gaz, fossile)",
+}
 
 CONTOUR_HEXAGONE: list[tuple[float, float]] = [
     (2.55, 51.09),
@@ -236,25 +244,25 @@ def _extraire_filieres_region(
     enr_noms: set[str],
     prod_tot: float,
 ) -> list[dict[str, object]]:
-    """Construit la liste triée des filières de production d'une région."""
+    """Construit la liste triée et explicite des filières d'une région."""
     if prod_tot <= 0:
         return []
     filieres: list[dict[str, object]] = []
     for col_twh in filieres_twh:
-        nom_fil = col_twh.replace(" (TWh)", "")
+        nom_brut = col_twh.replace(" (TWh)", "")
         val_twh = float(row[col_twh])
         if val_twh <= 0:
             continue
         pct = round(val_twh / prod_tot * 100.0, 1)
         filieres.append(
             {
-                "nom": nom_fil,
+                "nom": LIBELLES_FILIERES.get(nom_brut, nom_brut),
                 "twh": val_twh,
                 "twh_str": f"{_formater_fr(val_twh, 2)} TWh",
                 "pct": pct,
                 "pct_str": f"{_formater_fr(pct, 1)} %",
-                "est_enr": nom_fil in enr_noms,
-                "couleur": COULEURS_FILIERES.get(nom_fil, "#666666"),
+                "est_enr": nom_brut in enr_noms,
+                "couleur": COULEURS_FILIERES.get(nom_brut, "#666666"),
             }
         )
     filieres.sort(key=lambda f: float(f["twh"]), reverse=True)  # type: ignore[arg-type]
@@ -266,7 +274,7 @@ def generer_html_carte_flux(
     regions_choisies: list[str],
     resume_global: dict[str, str],
 ) -> str:
-    """Génère la carte interactive SVG/JS hors-ligne avec zoom et bulle mix."""
+    """Génère la carte interactive SVG/JS hors-ligne sans masquer la carte."""
     recap_idx = recap_df.set_index("Région")
     filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
     enr_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_ENR]
@@ -282,7 +290,9 @@ def generer_html_carte_flux(
         row = recap_idx.loc[reg]
         prod_tot = float(row[filieres_twh].astype(float).sum())
         prod_enr = float(row[enr_twh].astype(float).sum())
+        prod_non_enr = max(0.0, prod_tot - prod_enr)
         part_enr_prod = (prod_enr / prod_tot * 100.0) if prod_tot > 0 else 0.0
+        part_non_enr = max(0.0, 100.0 - part_enr_prod) if prod_tot > 0 else 0.0
         solde = float(row["Solde échanges (TWh)"])
         est_export = solde < 0
         signe = "" if est_export else "+"
@@ -307,14 +317,17 @@ def generer_html_carte_flux(
             "est_export": est_export,
             "statut": "Exportateur net" if est_export else "Importateur net",
             "solde_str": solde_str,
-            "conso_str": f"{_formater_fr(float(row['Conso (TWh)']), 2)} TWh",
+            "conso_str": f"{_formater_fr(float(row['Conso (TWh)']), 1)} TWh",
+            "prod_tot_str": f"{_formater_fr(prod_tot, 1)} TWh",
+            "prod_enr_str": f"{_formater_fr(prod_enr, 1)} TWh",
+            "prod_non_enr_str": f"{_formater_fr(prod_non_enr, 1)} TWh",
             "taux_enr_str": f"{_formater_fr(float(row['Taux EnR (%)']), 1)} %",
             "part_enr_prod_str": f"{_formater_fr(part_enr_prod, 0)} %",
-            "pointe_str": f"{_formater_fr(float(row['Pointe max (MW)']), 0)} MW",
+            "part_non_enr_str": f"{_formater_fr(part_non_enr, 0)} %",
             "flux_dir": (
-                "Flux sortant : exporte vers le réseau et les régions en déficit."
+                "Exporte de l'électricité vers le réseau et les régions en déficit."
                 if est_export
-                else "Flux entrant : importée depuis les régions exportatrices."
+                else "Importe de l'électricité depuis les régions exportatrices et le réseau."
             ),
             "filieres": filieres,
         }
@@ -386,7 +399,7 @@ def generer_html_carte_flux(
 
     offsets_labels: dict[str, tuple[float, float]] = {
         "Île-de-France": (0.0, -34.0),
-        "Auvergne-Rhône-Alpes": (90.0, 4.0),
+        "Auvergne-Rhône-Alpes": (14.0, -34.0),
         "Occitanie": (0.0, 26.0),
     }
 
@@ -450,8 +463,8 @@ def generer_html_carte_flux(
             "</div>"
             '<div class="reg-row__metrics">'
             f'<span>Solde : <strong>{html.escape(solde_str)}</strong></span>'
-            f'<span>EnR / conso : <strong>{enr_conso} %</strong></span>'
-            f'<span>EnR / prod : <strong>{enr_prod} %</strong></span>'
+            f'<span>Conso en EnR : <strong>{enr_conso} %</strong></span>'
+            f'<span>Prod. en EnR : <strong>{enr_prod} %</strong></span>'
             "</div>"
             "</div>"
         )
@@ -477,9 +490,9 @@ body {{
 }}
 .carte-layout {{
   display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 1.25rem;
-  align-items: stretch;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 1.15rem;
+  align-items: start;
 }}
 @media (max-width: 860px) {{
   .carte-layout {{
@@ -495,19 +508,11 @@ body {{
   flex-direction: column;
   justify-content: space-between;
 }}
-.carte-header {{
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.2rem;
-}}
 .carte-titre {{
   font-size: 0.95rem;
   font-weight: 800;
   color: #161616;
-  margin: 0;
+  margin: 0 0 0.15rem 0;
 }}
 .carte-indice {{
   font-size: 0.74rem;
@@ -518,6 +523,33 @@ body {{
   position: relative;
   width: 100%;
   background: #FAFBFF;
+}}
+.carte-focus-pill {{
+  display: none;
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  background: #FFFFFF;
+  border: 1px solid #000091;
+  color: #000091;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.2rem 0.5rem;
+  align-items: center;
+  gap: 0.45rem;
+  z-index: 8;
+}}
+.carte-focus-pill.visible {{
+  display: inline-flex;
+}}
+.focus-close {{
+  background: transparent;
+  border: none;
+  color: #000091;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
 }}
 .zoom-controls {{
   position: absolute;
@@ -532,9 +564,9 @@ body {{
   color: #000091;
   border: 1px solid #000091;
   border-radius: 0;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  padding: 0.22rem 0.5rem;
+  padding: 0.2rem 0.48rem;
   cursor: pointer;
   line-height: 1.2;
 }}
@@ -556,106 +588,16 @@ body {{
   transition: opacity 0.22s ease;
 }}
 .flux-groupe.flux-attenue {{
-  opacity: 0.2;
+  opacity: 0.22;
 }}
 .flux-groupe.flux-actif {{
   opacity: 1;
-}}
-.region-popover {{
-  display: none;
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  width: min(325px, calc(100% - 20px));
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid #DDDDDD;
-  border-left: 4px solid #000091;
-  box-shadow: 0 8px 24px rgba(0, 0, 18, 0.14);
-  padding: 0.65rem 0.8rem;
-  z-index: 10;
-}}
-.region-popover.visible {{
-  display: block;
-}}
-.pop-head {{
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem;
-  margin-bottom: 0.3rem;
-}}
-.pop-title {{
-  font-size: 0.92rem;
-  font-weight: 800;
-  color: #161616;
-  margin: 0;
-}}
-.pop-head-right {{
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}}
-.pop-close {{
-  background: transparent;
-  border: 1px solid #DDDDDD;
-  color: #3A3A3A;
-  font-size: 0.85rem;
-  font-weight: 700;
-  width: 22px;
-  height: 22px;
-  line-height: 18px;
-  text-align: center;
-  cursor: pointer;
-  padding: 0;
-}}
-.pop-close:hover {{
-  background: #F5F5FE;
-  color: #000091;
-  border-color: #000091;
-}}
-.pop-meta {{
-  font-size: 0.74rem;
-  color: #3A3A3A;
-  margin-bottom: 0.5rem;
-  font-variant-numeric: tabular-nums;
-}}
-.pop-bars {{
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  margin-bottom: 0.45rem;
-}}
-.pop-bar-row {{
-  font-size: 0.72rem;
-}}
-.pop-bar-top {{
-  display: flex;
-  justify-content: space-between;
-  color: #161616;
-  margin-bottom: 2px;
-  font-variant-numeric: tabular-nums;
-}}
-.pop-bar-track {{
-  width: 100%;
-  height: 6px;
-  background: #EEEEEE;
-}}
-.pop-bar-fill {{
-  height: 6px;
-}}
-.pop-flux {{
-  font-size: 0.7rem;
-  color: #000091;
-  font-weight: 600;
-  margin: 0;
-  padding-top: 0.35rem;
-  border-top: 1px solid #EEEEEE;
 }}
 .carte-legende {{
   display: flex;
   gap: 1rem;
   flex-wrap: wrap;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: #3A3A3A;
   padding-top: 0.45rem;
   border-top: 1px solid #E5E7EB;
@@ -691,22 +633,24 @@ body {{
 .synthese-panel {{
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  justify-content: space-between;
+  gap: 0.65rem;
+  max-height: 625px;
+  overflow-y: auto;
+  padding-right: 2px;
 }}
 .global-box {{
   border: 1px solid #DDDDDD;
   border-left: 4px solid #000091;
   background: #F5F5FE;
-  padding: 0.8rem 0.95rem;
+  padding: 0.7rem 0.9rem;
 }}
 .global-box__title {{
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: #000091;
-  margin: 0 0 0.45rem 0;
+  margin: 0 0 0.4rem 0;
 }}
 .global-kpis {{
   display: grid;
@@ -714,28 +658,28 @@ body {{
   gap: 0.5rem;
 }}
 .global-kpi-val {{
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 800;
   color: #161616;
   font-variant-numeric: tabular-nums;
 }}
 .global-kpi-lbl {{
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   color: #666666;
   font-weight: 600;
 }}
 .reg-list {{
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  max-height: 365px;
+  gap: 0.45rem;
+  max-height: 235px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 3px;
 }}
 .reg-row {{
   border: 1px solid #DDDDDD;
   background: #FFFFFF;
-  padding: 0.7rem 0.85rem;
+  padding: 0.55rem 0.8rem;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }}
@@ -753,19 +697,20 @@ body {{
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.25rem;
 }}
 .reg-row__name {{
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 700;
   color: #161616;
 }}
 .reg-badge {{
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 700;
   text-transform: uppercase;
   padding: 0.14rem 0.45rem;
   border-radius: 2px;
+  white-space: nowrap;
 }}
 .badge-exp {{
   background: #B8FEC9;
@@ -777,16 +722,92 @@ body {{
 }}
 .reg-row__metrics {{
   display: flex;
-  gap: 0.85rem;
+  gap: 0.8rem;
   flex-wrap: wrap;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: #3A3A3A;
   font-variant-numeric: tabular-nums;
 }}
-.note-flux {{
-  font-size: 0.73rem;
+.detail-region {{
+  border: 1px solid #DDDDDD;
+  border-left: 4px solid #000091;
+  background: #FFFFFF;
+  padding: 0.7rem 0.85rem;
+}}
+.detail-placeholder {{
+  font-size: 0.8rem;
   color: #666666;
-  line-height: 1.4;
+  margin: 0;
+}}
+.detail-content {{
+  display: none;
+}}
+.detail-content.visible {{
+  display: block;
+}}
+.detail-head {{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  margin-bottom: 0.25rem;
+}}
+.detail-title {{
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: #161616;
+  margin: 0;
+}}
+.detail-meta {{
+  font-size: 0.75rem;
+  color: #3A3A3A;
+  margin-bottom: 0.55rem;
+  font-variant-numeric: tabular-nums;
+}}
+.group-heading {{
+  font-size: 0.71rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: #000091;
+  margin: 0.45rem 0 0.28rem 0;
+  display: flex;
+  justify-content: space-between;
+}}
+.group-heading--non-enr {{
+  color: #3A3A3A;
+}}
+.bar-row {{
+  font-size: 0.74rem;
+  margin-bottom: 0.28rem;
+}}
+.bar-top {{
+  display: flex;
+  justify-content: space-between;
+  color: #161616;
+  margin-bottom: 2px;
+  font-variant-numeric: tabular-nums;
+}}
+.bar-track {{
+  width: 100%;
+  height: 6px;
+  background: #EEEEEE;
+}}
+.bar-fill {{
+  height: 6px;
+}}
+.detail-flux {{
+  font-size: 0.72rem;
+  color: #000091;
+  font-weight: 600;
+  margin: 0.45rem 0 0 0;
+  padding-top: 0.35rem;
+  border-top: 1px solid #EEEEEE;
+}}
+.note-flux {{
+  font-size: 0.71rem;
+  color: #666666;
+  line-height: 1.35;
   margin: 0;
 }}
 </style>
@@ -795,14 +816,17 @@ body {{
 <div class="carte-layout">
   <div class="carte-panel">
     <div>
-      <div class="carte-header">
-        <p class="carte-titre">Flux électriques nets entre régions ({periode_glob})</p>
-      </div>
+      <p class="carte-titre">Flux électriques nets entre régions ({periode_glob})</p>
       <p class="carte-indice">
-        Cliquez sur une région pour zoomer et détailler son mix d'énergies.
+        Cliquez sur une région (carte ou liste) pour zoomer et voir ses énergies.
       </p>
     </div>
     <div class="carte-stage">
+      <div class="carte-focus-pill" id="focus-pill">
+        <span id="focus-text"></span>
+        <button type="button" class="focus-close" id="focus-close"
+                aria-label="Revenir à la vue France">&times;</button>
+      </div>
       <div class="zoom-controls">
         <button type="button" class="zoom-btn" id="btn-zoom-in"
                 title="Zoomer">+</button>
@@ -810,7 +834,7 @@ body {{
                 title="Dézoomer">&minus;</button>
         <button type="button" class="zoom-btn" id="btn-zoom-reset">Vue France</button>
       </div>
-      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="445"
+      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="460"
            xmlns="http://www.w3.org/2000/svg" role="img"
            aria-label="Carte interactive animée des flux électriques régionaux">
         <defs>
@@ -832,19 +856,6 @@ body {{
         {"".join(couches_flux)}
         {"".join(noeuds_actifs)}
       </svg>
-      <div class="region-popover" id="region-popover" aria-live="polite">
-        <div class="pop-head">
-          <p class="pop-title" id="pop-title"></p>
-          <div class="pop-head-right">
-            <span class="reg-badge" id="pop-badge"></span>
-            <button type="button" class="pop-close" id="pop-close"
-                    aria-label="Fermer">&times;</button>
-          </div>
-        </div>
-        <div class="pop-meta" id="pop-meta"></div>
-        <div class="pop-bars" id="pop-bars"></div>
-        <p class="pop-flux" id="pop-flux"></p>
-      </div>
     </div>
     <div class="carte-legende">
       <span class="leg-item">
@@ -868,7 +879,7 @@ body {{
         </div>
         <div>
           <div class="global-kpi-val">{enr_glob}</div>
-          <div class="global-kpi-lbl">Couverture EnR</div>
+          <div class="global-kpi-lbl">Conso en EnR</div>
         </div>
         <div>
           <div class="global-kpi-val">{solde_glob}</div>
@@ -878,6 +889,21 @@ body {{
     </div>
     <div class="reg-list">
       {"".join(cartes_droite)}
+    </div>
+    <div class="detail-region" id="detail-region" aria-live="polite">
+      <p class="detail-placeholder" id="detail-placeholder">
+        Cliquez sur une région pour afficher le détail de sa production
+        (énergies renouvelables vs nucléaire / thermique).
+      </p>
+      <div class="detail-content" id="detail-content">
+        <div class="detail-head">
+          <p class="detail-title" id="det-title"></p>
+          <span class="reg-badge" id="det-badge"></span>
+        </div>
+        <div class="detail-meta" id="det-meta"></div>
+        <div id="det-groups"></div>
+        <p class="detail-flux" id="det-flux"></p>
+      </div>
     </div>
     <p class="note-flux">
       Flux schématiques tracés à partir des soldes physiques nets (RTE éCO2mix) ;
@@ -889,12 +915,15 @@ body {{
 (function() {{
   const REGIONS = {json_donnees};
   const svg = document.getElementById("carte-svg");
-  const popover = document.getElementById("region-popover");
-  const popTitle = document.getElementById("pop-title");
-  const popBadge = document.getElementById("pop-badge");
-  const popMeta = document.getElementById("pop-meta");
-  const popBars = document.getElementById("pop-bars");
-  const popFlux = document.getElementById("pop-flux");
+  const focusPill = document.getElementById("focus-pill");
+  const focusText = document.getElementById("focus-text");
+  const placeholder = document.getElementById("detail-placeholder");
+  const detailContent = document.getElementById("detail-content");
+  const detTitle = document.getElementById("det-title");
+  const detBadge = document.getElementById("det-badge");
+  const detMeta = document.getElementById("det-meta");
+  const detGroups = document.getElementById("det-groups");
+  const detFlux = document.getElementById("det-flux");
   const FULL_VB = {{ x: 0, y: 0, w: 560, h: 540 }};
   let vbActuel = {{ ...FULL_VB }};
   let regionActive = null;
@@ -925,7 +954,7 @@ body {{
   }}
 
   function bornerViewBox(cx, cy, w) {{
-    const width = Math.max(180, Math.min(560, w));
+    const width = Math.max(220, Math.min(560, w));
     const height = width * (540 / 560);
     const x = Math.max(0, Math.min(560 - width, cx - width / 2));
     const y = Math.max(0, Math.min(540 - height, cy - height / 2));
@@ -952,44 +981,78 @@ body {{
     }});
   }}
 
-  function afficherBulle(data) {{
-    popTitle.textContent = data.nom;
-    popBadge.textContent = data.statut + " (" + data.solde_str + ")";
-    popBadge.className = "reg-badge " + (data.est_export ? "badge-exp" : "badge-imp");
-    popMeta.textContent =
-      "Conso : " + data.conso_str + "  ·  EnR/conso : " + data.taux_enr_str +
-      "  ·  EnR/prod : " + data.part_enr_prod_str;
+  function ajouterGroupe(titre, totalTxt, items, estNonEnr) {{
+    if (!items.length) return;
+    const head = document.createElement("div");
+    head.className = "group-heading" + (estNonEnr ? " group-heading--non-enr" : "");
+    const tSpan = document.createElement("span");
+    tSpan.textContent = titre;
+    const vSpan = document.createElement("span");
+    vSpan.textContent = totalTxt;
+    head.append(tSpan, vSpan);
+    detGroups.append(head);
 
-    popBars.replaceChildren();
-    data.filieres.forEach((f) => {{
+    items.forEach((f) => {{
       const row = document.createElement("div");
-      row.className = "pop-bar-row";
+      row.className = "bar-row";
       const top = document.createElement("div");
-      top.className = "pop-bar-top";
+      top.className = "bar-top";
       const lbl = document.createElement("span");
-      lbl.textContent = f.nom + (f.est_enr ? " (EnR)" : "");
+      lbl.textContent = f.nom;
       const val = document.createElement("strong");
       val.textContent = f.twh_str + " · " + f.pct_str;
       top.append(lbl, val);
 
       const track = document.createElement("div");
-      track.className = "pop-bar-track";
+      track.className = "bar-track";
       const fill = document.createElement("div");
-      fill.className = "pop-bar-fill";
+      fill.className = "bar-fill";
       fill.style.width = Math.max(2, f.pct) + "%";
       fill.style.backgroundColor = f.couleur;
       track.append(fill);
 
       row.append(top, track);
-      popBars.append(row);
+      detGroups.append(row);
     }});
-    popFlux.textContent = data.flux_dir;
-    popover.classList.add("visible");
+  }}
+
+  function afficherDetail(data) {{
+    focusText.textContent = "Focus : " + data.nom;
+    focusPill.classList.add("visible");
+
+    detTitle.textContent = data.nom;
+    detBadge.textContent = data.statut + " (" + data.solde_str + ")";
+    detBadge.className = "reg-badge " + (data.est_export ? "badge-exp" : "badge-imp");
+    detMeta.textContent =
+      "Conso : " + data.conso_str + " (couverte à " + data.taux_enr_str +
+      " par les EnR) · Production locale : " + data.prod_tot_str;
+
+    detGroups.replaceChildren();
+    const enrItems = data.filieres.filter((f) => f.est_enr);
+    const nonEnrItems = data.filieres.filter((f) => !f.est_enr);
+    ajouterGroupe(
+      "Énergies renouvelables (EnR)",
+      data.part_enr_prod_str + " (" + data.prod_enr_str + ")",
+      enrItems,
+      false
+    );
+    ajouterGroupe(
+      "Autres productions (non renouvelables)",
+      data.part_non_enr_str + " (" + data.prod_non_enr_str + ")",
+      nonEnrItems,
+      true
+    );
+    detFlux.textContent = data.flux_dir;
+
+    placeholder.style.display = "none";
+    detailContent.classList.add("visible");
   }}
 
   function reinitialiserVue() {{
     regionActive = null;
-    popover.classList.remove("visible");
+    focusPill.classList.remove("visible");
+    detailContent.classList.remove("visible");
+    placeholder.style.display = "block";
     mettreAJourSurbrillance(null);
     animerViewBox(FULL_VB);
   }}
@@ -1002,9 +1065,9 @@ body {{
     }}
     regionActive = nom;
     const d = REGIONS[nom];
-    animerViewBox(bornerViewBox(d.px, d.py, 300));
+    animerViewBox(bornerViewBox(d.px, d.py, 390));
     mettreAJourSurbrillance(nom);
-    afficherBulle(d);
+    afficherDetail(d);
   }}
 
   document.querySelectorAll(".region-noeud, .reg-row").forEach((el) => {{
@@ -1017,7 +1080,7 @@ body {{
     }});
   }});
 
-  document.getElementById("pop-close").addEventListener("click", reinitialiserVue);
+  document.getElementById("focus-close").addEventListener("click", reinitialiserVue);
   document.getElementById("btn-zoom-reset").addEventListener("click", reinitialiserVue);
   document.getElementById("btn-zoom-in").addEventListener("click", () => {{
     const cx = vbActuel.x + vbActuel.w / 2;
@@ -1042,4 +1105,4 @@ def afficher_carte_flux_france(
 ) -> None:
     """Intègre la carte interactive animée des flux dans Streamlit."""
     html_carte = generer_html_carte_flux(recap_df, regions_choisies, resume_global)
-    st.iframe(html_carte, width="stretch", height=600)
+    st.iframe(html_carte, width="stretch", height=650)

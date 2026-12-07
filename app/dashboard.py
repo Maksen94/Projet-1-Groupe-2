@@ -300,11 +300,7 @@ for reg in regions_choisies:
     ligne = recap_par_region.loc[reg]
     solde_reg = float(ligne["Solde échanges (TWh)"])
     serie_filieres = ligne[filieres_twh].astype(float)
-    filiere_dom = (
-        str(serie_filieres.idxmax()).replace(" (TWh)", "")
-        if serie_filieres.max() > 0
-        else "Aucune"
-    )
+    conso_reg = float(ligne["Conso (TWh)"])
     prod_tot = float(serie_filieres.sum())
     prod_enr = float(ligne[enr_twh].astype(float).sum())
     part_enr_prod = (prod_enr / prod_tot * 100.0) if prod_tot > 0 else 0.0
@@ -313,23 +309,40 @@ for reg in regions_choisies:
         if prod_tot > 0
         else 0.0
     )
-    if part_nuc_prod >= 5.0:
-        suffixe = " (Golfech)" if reg == "Occitanie" else ""
-        resume_prod = (
-            f"Prod : {formater(part_enr_prod, 0)} % EnR · "
-            f"{formater(part_nuc_prod, 0)} % Nucléaire{suffixe}"
+    part_therm_prod = (
+        float(ligne["Thermique (TWh)"]) / prod_tot * 100.0
+        if prod_tot > 0
+        else 0.0
+    )
+    blocs_prod = sorted(
+        [
+            (part_nuc_prod, "Nucléaire"),
+            (part_enr_prod, "Renouvelables"),
+            (part_therm_prod, "Thermique (gaz)"),
+        ],
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    segments = [
+        f"{formater(pct, 0)} % {libelle}"
+        for pct, libelle in blocs_prod
+        if pct >= 5.0
+    ]
+    taux_prod_conso = (prod_tot / conso_reg * 100.0) if conso_reg > 0 else 0.0
+    if taux_prod_conso < 20.0:
+        entete_prod = (
+            f"Production locale ({formater(prod_tot, 1)} TWh, "
+            f"{formater(taux_prod_conso, 0)} % conso) : "
         )
     else:
-        resume_prod = (
-            f"Prod : {formater(part_enr_prod, 0)} % EnR · "
-            f"1re filière : {filiere_dom}"
-        )
+        entete_prod = f"Production locale ({formater(prod_tot, 1)} TWh) : "
+    resume_prod = entete_prod + (" · ".join(segments) if segments else "aucune")
 
     fiches_regions.append(
         {
             "nom": str(reg),
             "population": f"{int(ligne['Population INSEE']):,}".replace(",", " "),
-            "conso": f"{formater(float(ligne['Conso (TWh)']))} TWh",
+            "conso": f"{formater(conso_reg)} TWh",
             "conso_hab": (
                 f"{formater(float(ligne['Conso (MWh/hab/an)']))} MWh/hab"
             ),
@@ -624,28 +637,46 @@ with onglet_profil:
             "net ; pic hivernal à 19 h en Île-de-France."
         )
 
-# --- Vue 5 : Tableau détaillé & Limites méthodologiques (TB-05 & TB-07) ---
+# --- Vue 5 : Tableaux détaillés, FAQ & Limites (TB-05 & TB-07) ---
 with onglet_details:
-    st.markdown("#### Tableau récapitulatif par région et filière")
+    st.markdown("#### 1. Bilan consommation, renouvelables et échanges")
+    bilan_df = recap_df[
+        [
+            "Région",
+            "Population INSEE",
+            "Conso (TWh)",
+            "Conso (MWh/hab/an)",
+            "Taux EnR (%)",
+            "Solde échanges (TWh)",
+            "Pointe max (MW)",
+        ]
+    ].rename(
+        columns={
+            "Population INSEE": "Population",
+            "Conso (TWh)": "Consommation (TWh)",
+            "Conso (MWh/hab/an)": "Conso / hab (MWh/an)",
+            "Taux EnR (%)": "Conso couverte en EnR (%)",
+        }
+    )
     st.dataframe(
-        recap_df,
+        bilan_df,
         width="stretch",
         hide_index=True,
         column_config={
             "Région": st.column_config.TextColumn(
                 "Région", pinned=True, width="medium"
             ),
-            "Population INSEE": st.column_config.NumberColumn(
-                "Population INSEE", format="localized"
+            "Population": st.column_config.NumberColumn(
+                "Population", format="localized"
             ),
-            "Conso (TWh)": st.column_config.NumberColumn(
-                "Conso (TWh)", format="%.2f"
+            "Consommation (TWh)": st.column_config.NumberColumn(
+                "Consommation (TWh)", format="%.2f"
             ),
-            "Conso (MWh/hab/an)": st.column_config.NumberColumn(
-                "Conso (MWh/hab/an)", format="%.2f"
+            "Conso / hab (MWh/an)": st.column_config.NumberColumn(
+                "Conso / hab (MWh/an)", format="%.2f"
             ),
-            "Taux EnR (%)": st.column_config.NumberColumn(
-                "Taux EnR (%)", format="%.1f %%"
+            "Conso couverte en EnR (%)": st.column_config.NumberColumn(
+                "Conso couverte en EnR (%)", format="%.1f %%"
             ),
             "Solde échanges (TWh)": st.column_config.NumberColumn(
                 "Solde échanges (TWh)", format="%.2f"
@@ -653,41 +684,82 @@ with onglet_details:
             "Pointe max (MW)": st.column_config.NumberColumn(
                 "Pointe max (MW)", format="%.0f"
             ),
+        },
+    )
+
+    st.markdown("#### 2. Détail de la production locale par énergie (TWh)")
+    prod_df = pd.DataFrame({"Région": recap_df["Région"]})
+    prod_df["Production totale (TWh)"] = recap_df[filieres_twh].sum(axis=1).round(2)
+    prod_df["Total EnR (TWh)"] = recap_df[enr_twh].sum(axis=1).round(2)
+    prod_df["Hydraulique (EnR)"] = recap_df["Hydraulique (TWh)"]
+    prod_df["Solaire (EnR)"] = recap_df["Solaire (TWh)"]
+    prod_df["Éolien (EnR)"] = recap_df["Eolien (TWh)"]
+    prod_df["Bioénergies (EnR)"] = recap_df["Bioénergies (TWh)"]
+    prod_df["Nucléaire"] = recap_df["Nucléaire (TWh)"]
+    prod_df["Thermique (fossile)"] = recap_df["Thermique (TWh)"]
+    cols_prod_num = [c for c in prod_df.columns if c != "Région"]
+    st.dataframe(
+        prod_df,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Région": st.column_config.TextColumn(
+                "Région", pinned=True, width="medium"
+            ),
             **{
                 col: st.column_config.NumberColumn(col, format="%.2f")
-                for col in filieres_twh
+                for col in cols_prod_num
             },
         },
     )
 
     afficher_faq_dsfr(
-        "Mini-FAQ — Comprendre les indicateurs",
+        "Mini-FAQ — Comprendre les énergies et les chiffres",
         [
             (
-                "C'est quoi une EnR ?",
-                "Une <strong>énergie renouvelable (EnR)</strong> provient de "
-                "sources naturelles inépuisables à l'échelle humaine. Dans "
-                "éCO2mix RTE, les 4 filières EnR retenues sont "
-                "l'<strong>éolien</strong>, le <strong>solaire</strong>, "
-                "l'<strong>hydraulique</strong> et les "
-                "<strong>bioénergies</strong> (biomasse, biogaz, déchets). Le "
-                "nucléaire est bas-carbone mais non renouvelable.",
+                (
+                    "C'est quoi une EnR ? (différence solaire, éolien, "
+                    "hydraulique, bioénergies vs nucléaire et thermique)"
+                ),
+                (
+                    "Une <strong>énergie renouvelable (EnR)</strong> provient "
+                    "d'une source naturelle inépuisable : "
+                    "<strong>Hydraulique</strong> (barrages), "
+                    "<strong>Solaire</strong> (photovoltaïque), "
+                    "<strong>Éolien</strong> (vent) et "
+                    "<strong>Bioénergies</strong> (bois, biogaz, incinération "
+                    "de déchets organiques). À l'inverse, le "
+                    "<strong>Nucléaire</strong> est bas-carbone mais non "
+                    "renouvelable (uranium), et le <strong>Thermique</strong> "
+                    "désigne les centrales brûlant des combustibles fossiles "
+                    "(principalement du gaz)."
+                ),
             ),
             (
-                "Comment lire le solde des échanges ?",
-                "Un solde <strong>positif (&gt; 0)</strong> signifie que la "
-                "région est <strong>importatrice nette</strong> (elle reçoit de "
-                "l'électricité des régions voisines). Un solde "
-                "<strong>négatif (&lt; 0)</strong> signifie qu'elle est "
-                "<strong>exportatrice nette</strong>.",
+                (
+                    "Quelle différence entre « Conso couverte en EnR » et "
+                    "« Part EnR dans la production » ?"
+                ),
+                (
+                    "En <strong>Île-de-France</strong>, la production locale "
+                    "est très faible (19,5 TWh sur 372,4 TWh consommés). "
+                    "<strong>56 %</strong> de cette petite production "
+                    "provient des EnR (surtout bioénergies), mais cela ne "
+                    "couvre que <strong>2,9 %</strong> de la consommation "
+                    "totale de la région."
+                ),
             ),
             (
-                "Pourquoi MW × 0,5 h = MWh ?",
-                "RTE publie des puissances moyennes en <strong>MW</strong> "
-                "mesurées toutes les <strong>30 minutes</strong> (0,5 heure). "
-                "Multiplier chaque relevé par <code>0,5 h</code> convertit la "
-                "puissance instantanée en énergie cumulée (<strong>MWh</strong> "
-                "puis <strong>TWh</strong>).",
+                "Comment lire le solde des échanges et l'unité MWh / TWh ?",
+                (
+                    "Un solde <strong>positif (&gt; 0)</strong> indique une "
+                    "région <strong>importatrice nette</strong> ; un solde "
+                    "<strong>négatif (&lt; 0)</strong> une région "
+                    "<strong>exportatrice nette</strong>. RTE mesure une "
+                    "puissance en <strong>MW</strong> toutes les 30 min : "
+                    "multiplier par <code>0,5 h</code> donne l'énergie en "
+                    "<strong>MWh</strong> (puis 1 TWh = 1 000 000 MWh)."
+                ),
             ),
         ],
     )

@@ -36,14 +36,16 @@ LOGOS_REGIONS_DARK: dict[str, str] = {
 }
 DESCRIPTIONS_REGIONS: dict[str, str] = {
     "Île-de-France": (
-        "Forte demande (19 % pop.), pas de nucléaire : importateur structurel."
+        "Très forte demande (19 % de la pop.), presque aucune production locale : "
+        "importe 95 % de son électricité."
     ),
     "Auvergne-Rhône-Alpes": (
-        "1er producteur national (nucléaire + hydro) : exportateur massif."
+        "1er producteur français grâce au nucléaire et aux barrages hydrauliques : "
+        "exportateur massif."
     ),
     "Occitanie": (
-        "Production majoritairement renouvelable (~62 %), complétée par le "
-        "nucléaire (Golfech)."
+        "Production majoritairement renouvelable (hydraulique, solaire, éolien), "
+        "complétée par le nucléaire."
     ),
 }
 MIME_PAR_EXTENSION = {
@@ -129,7 +131,7 @@ html, body, [class*="css"], .stApp {{
 }}
 
 header[data-testid="stHeader"] {{
-    background: rgba(255, 255, 255, 0.9);
+    background: transparent !important;
     height: 2.6rem;
 }}
 
@@ -853,7 +855,7 @@ def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
             ("Population INSEE", fiche.get("population", "-")),
             ("Consommation", fiche.get("conso", "-")),
             ("Intensité / hab", fiche.get("conso_hab", "-")),
-            ("Couverture EnR", fiche.get("taux_enr", "-")),
+            ("Conso couverte en EnR", fiche.get("taux_enr", "-")),
             ("Solde échanges", fiche.get("solde", "-")),
             ("Pointe max", fiche.get("pointe", "-")),
         ]
