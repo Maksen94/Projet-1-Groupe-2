@@ -36,17 +36,14 @@ LOGOS_REGIONS_DARK: dict[str, str] = {
 }
 DESCRIPTIONS_REGIONS: dict[str, str] = {
     "Île-de-France": (
-        "Territoire très dense (~19 % de la population), sans parc nucléaire : "
-        "forte demande tertiaire/résidentielle et dépendance structurelle aux "
-        "importations."
+        "Forte demande (19 % pop.), pas de nucléaire : importateur structurel."
     ),
     "Auvergne-Rhône-Alpes": (
-        "Premier producteur national (parc nucléaire et hydroélectrique majeur), "
-        "territoire structurellement exportateur net d'électricité."
+        "1er producteur national (nucléaire + hydro) : exportateur massif."
     ),
     "Occitanie": (
-        "Territoire moteur de la transition renouvelable grâce à un fort gisement "
-        "solaire photovoltaïque, éolien et hydroélectrique."
+        "Production majoritairement renouvelable (~62 %), complétée par le "
+        "nucléaire (Golfech)."
     ),
 }
 MIME_PAR_EXTENSION = {
@@ -788,7 +785,9 @@ def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
         if variante not in {"info", "success", "warning"}:
             variante = "info"
         sens_safe = html.escape(fiche.get("sens_solde", ""))
-        filiere_safe = html.escape(fiche.get("filiere_dominante", ""))
+        resume_prod_safe = html.escape(
+            fiche.get("resume_prod", fiche.get("filiere_dominante", ""))
+        )
         desc_safe = html.escape(
             DESCRIPTIONS_REGIONS.get(
                 nom,
@@ -819,7 +818,7 @@ def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
             "</summary>"
             '<div class="fr-region-body">'
             f'<p class="fr-region-body__title">{nom_safe}</p>'
-            f'<p class="fr-region-body__sub">Filière dominante : {filiere_safe}</p>'
+            f'<p class="fr-region-body__sub">{resume_prod_safe}</p>'
             f'<p class="fr-region-desc">{desc_safe}</p>'
             f'<div class="fr-region-stats">{stats_html}</div>'
             "</div>"

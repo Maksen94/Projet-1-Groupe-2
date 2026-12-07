@@ -15,6 +15,7 @@ RACINE = Path(__file__).resolve().parent.parent
 if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
+from app.carte_france import afficher_carte_flux_france
 from app.dsfr_theme import (
     ROUGE_MARIANNE,
     TEXTE_TITRE,
@@ -178,10 +179,9 @@ def construire_profil_horaire(df_sel: pd.DataFrame) -> pd.DataFrame:
 
 # --- En-tête institutionnel DSFR ---
 afficher_entete_dsfr(
-    titre="Observatoire régional du mix électrique",
+    titre="Mix électrique régional — Qui produit, qui dépend ?",
     sous_titre=(
-        "Projet d'analyse descriptive de la consommation, des énergies "
-        "renouvelables et des échanges électriques régionaux (2021–2026)."
+        "Production renouvelable et échanges électriques · RTE éCO2mix (2021–2026)"
     ),
     periode_label="Données officielles · 2021–2026",
 )
@@ -291,6 +291,7 @@ afficher_bandeau_perimetre(
 
 recap_par_region = recap_df.set_index("Région")
 filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
+enr_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_ENR]
 fiches_regions: list[dict[str, str]] = []
 for reg in regions_choisies:
     if reg not in recap_par_region.index:
@@ -303,6 +304,26 @@ for reg in regions_choisies:
         if serie_filieres.max() > 0
         else "Aucune"
     )
+    prod_tot = float(serie_filieres.sum())
+    prod_enr = float(ligne[enr_twh].astype(float).sum())
+    part_enr_prod = (prod_enr / prod_tot * 100.0) if prod_tot > 0 else 0.0
+    part_nuc_prod = (
+        float(ligne["Nucléaire (TWh)"]) / prod_tot * 100.0
+        if prod_tot > 0
+        else 0.0
+    )
+    if part_nuc_prod >= 5.0:
+        suffixe = " (Golfech)" if reg == "Occitanie" else ""
+        resume_prod = (
+            f"Prod. : {formater(part_enr_prod, 0)} % EnR · "
+            f"{formater(part_nuc_prod, 0)} % Nucléaire{suffixe}"
+        )
+    else:
+        resume_prod = (
+            f"Prod. : {formater(part_enr_prod, 0)} % EnR · "
+            f"1re filière : {filiere_dom}"
+        )
+
     fiches_regions.append(
         {
             "nom": str(reg),
@@ -318,7 +339,7 @@ for reg in regions_choisies:
             ),
             "variante_solde": "warning" if solde_reg > 0 else "success",
             "pointe": f"{formater(float(ligne['Pointe max (MW)']), 0)} MW",
-            "filiere_dominante": filiere_dom,
+            "resume_prod": resume_prod,
         }
     )
 if fiches_regions:
@@ -370,16 +391,27 @@ afficher_kpis_dsfr(
     ]
 )
 
-onglet_enr, onglet_mix, onglet_profil, onglet_details = st.tabs(
+resume_global = {
+    "conso": f"{formater(conso_twh)} TWh",
+    "taux_enr": f"{formater(taux_enr, 1)} %",
+    "solde": f"{'+' if solde_twh > 0 else ''}{formater(solde_twh)} TWh",
+    "periode": f"{debut:%d/%m/%Y} → {fin:%d/%m/%Y}",
+}
+
+onglet_carte, onglet_enr, onglet_mix, onglet_profil, onglet_details = st.tabs(
     [
-        "1. Couverture renouvelable",
-        "2. Comparaison & Mix",
-        "3. Dépendance horaire (Hiver / Été)",
-        "4. Données détaillées & Limites",
+        "1. Carte des flux",
+        "2. Couverture EnR",
+        "3. Comparaison & Mix",
+        "4. Profil horaire (Hiver / Été)",
+        "5. Données & Limites",
     ]
 )
 
-# --- Vue 1 : Évolution temporelle mensuelle (TB-03 & TB-04) ---
+with onglet_carte:
+    afficher_carte_flux_france(recap_df, regions_choisies, resume_global)
+
+# --- Vue 2 : Évolution temporelle mensuelle (TB-03 & TB-04) ---
 with onglet_enr:
     chart_mensuel = (
         alt.Chart(mensuel_df)
@@ -423,15 +455,9 @@ with onglet_enr:
         )
     )
     st.altair_chart(configurer_altair_dsfr(chart_mensuel), width="stretch")
-    afficher_callout_dsfr(
-        "Lecture métier — Couverture renouvelable",
-        (
-            "Le taux de couverture EnR rapporte la production locale "
-            "(éolien, solaire, hydraulique, bioénergies) à la consommation "
-            "régionale en énergie (<strong>MWh = MW × 0,5 h</strong>). "
-            "Les creux hivernaux traduisent l'effet combiné de la hausse "
-            "de demande (chauffage) et du recul saisonnier du solaire."
-        ),
+    st.caption(
+        "Constat : les creux hivernaux traduisent la hausse du chauffage "
+        "électrique et la baisse saisonnière du solaire."
     )
 
 # --- Vue 2 : Comparaison inter-régionale (TB-03 & TB-04) ---
@@ -592,21 +618,24 @@ with onglet_profil:
             ),
         )
         st.altair_chart(configurer_altair_dsfr(chart_profil), width="stretch")
-        afficher_callout_dsfr(
-            "Lecture métier — Pointe hivernale à 19h",
-            (
-                "Un solde positif indique un recours net aux importations "
-                "d'électricité depuis les régions voisines ; un solde négatif "
-                "traduit une position exportatrice nette. Le repère vertical "
-                "rouge à <strong>19h00</strong> met en évidence le pic de "
-                "tension hivernal."
-            ),
+        st.caption(
+            "Constat : solde > 0 = importateur net, solde < 0 = exportateur "
+            "net ; pic hivernal à 19 h en Île-de-France."
         )
 
-# --- Vue 4 : Tableau détaillé & Limites méthodologiques (TB-05 & TB-07) ---
+# --- Vue 5 : Tableau détaillé & Limites méthodologiques (TB-05 & TB-07) ---
 with onglet_details:
     st.markdown("#### Tableau récapitulatif par région et filière")
-    st.dataframe(recap_df, width="stretch", hide_index=True)
+    st.dataframe(
+        recap_df,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Région": st.column_config.TextColumn(
+                "Région", pinned=True, width="medium"
+            ),
+        },
+    )
 
     limites_html = (
         "<ul>"
