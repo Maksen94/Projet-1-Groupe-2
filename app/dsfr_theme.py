@@ -31,6 +31,9 @@ LOGOS_REGIONS: dict[str, str] = {
     "Auvergne-Rhône-Alpes": "region_aura.png",
     "Occitanie": "region_occitanie.png",
 }
+LOGOS_REGIONS_DARK: dict[str, str] = {
+    "Occitanie": "region_occitanie_dark.png",
+}
 DESCRIPTIONS_REGIONS: dict[str, str] = {
     "Île-de-France": (
         "Territoire très dense (~19 % de la population), sans parc nucléaire : "
@@ -332,7 +335,7 @@ header[data-testid="stHeader"] {{
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    min-height: 40px;
+    min-height: 50px;
 }}
 
 .fr-region-logo {{
@@ -340,6 +343,23 @@ header[data-testid="stHeader"] {{
     max-width: 170px;
     width: auto;
     object-fit: contain;
+    display: block;
+}}
+
+.fr-region-logo--occitanie {{
+    height: 50px;
+    max-width: 185px;
+}}
+
+.fr-region-logo--dark {{
+    display: none;
+}}
+
+.stApp[data-theme="dark"] .fr-region-logo--light {{
+    display: none;
+}}
+
+.stApp[data-theme="dark"] .fr-region-logo--dark {{
     display: block;
 }}
 
@@ -740,9 +760,25 @@ def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
         nom_safe = html.escape(nom)
         fichier_logo = LOGOS_REGIONS.get(nom)
         uri_logo = charger_logo_data_uri(fichier_logo) if fichier_logo else ""
-        if uri_logo:
+        classe_region = (
+            "fr-region-logo fr-region-logo--occitanie"
+            if nom == "Occitanie"
+            else "fr-region-logo"
+        )
+        fichier_logo_dark = LOGOS_REGIONS_DARK.get(nom)
+        uri_dark = (
+            charger_logo_data_uri(fichier_logo_dark) if fichier_logo_dark else ""
+        )
+        if uri_logo and uri_dark:
             entete_region = (
-                f'<img class="fr-region-logo" src="{uri_logo}" '
+                f'<img class="{classe_region} fr-region-logo--light" '
+                f'src="{uri_logo}" alt="Logo {nom_safe}" />'
+                f'<img class="{classe_region} fr-region-logo--dark" '
+                f'src="{uri_dark}" alt="Logo {nom_safe}" />'
+            )
+        elif uri_logo:
+            entete_region = (
+                f'<img class="{classe_region}" src="{uri_logo}" '
                 f'alt="Logo {nom_safe}" />'
             )
         else:
