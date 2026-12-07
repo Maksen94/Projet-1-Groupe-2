@@ -29,7 +29,7 @@ DOSSIER_ASSETS = Path(__file__).resolve().parent / "assets"
 LOGOS_REGIONS: dict[str, str] = {
     "Île-de-France": "region_idf.webp",
     "Auvergne-Rhône-Alpes": "region_aura.png",
-    "Occitanie": "region_occitanie.webp",
+    "Occitanie": "region_occitanie.png",
 }
 DESCRIPTIONS_REGIONS: dict[str, str] = {
     "Île-de-France": (
