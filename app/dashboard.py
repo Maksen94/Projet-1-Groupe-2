@@ -634,6 +634,28 @@ with onglet_details:
             "Région": st.column_config.TextColumn(
                 "Région", pinned=True, width="medium"
             ),
+            "Population INSEE": st.column_config.NumberColumn(
+                "Population INSEE", format="localized"
+            ),
+            "Conso (TWh)": st.column_config.NumberColumn(
+                "Conso (TWh)", format="%.2f"
+            ),
+            "Conso (MWh/hab/an)": st.column_config.NumberColumn(
+                "Conso (MWh/hab/an)", format="%.2f"
+            ),
+            "Taux EnR (%)": st.column_config.NumberColumn(
+                "Taux EnR (%)", format="%.1f %%"
+            ),
+            "Solde échanges (TWh)": st.column_config.NumberColumn(
+                "Solde échanges (TWh)", format="%.2f"
+            ),
+            "Pointe max (MW)": st.column_config.NumberColumn(
+                "Pointe max (MW)", format="%.0f"
+            ),
+            **{
+                col: st.column_config.NumberColumn(col, format="%.2f")
+                for col in filieres_twh
+            },
         },
     )
 

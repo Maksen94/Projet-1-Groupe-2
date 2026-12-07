@@ -179,8 +179,10 @@ def _construire_flux(
             paires_creees += 1
     else:
         for idx, reg in enumerate(donnees_regions):
-            pos_reg = CENTROIDES_REGIONS.get(str(reg["nom"]), NOEUD_RESEAU)
             solde = float(reg["solde"])
+            if solde == 0:
+                continue
+            pos_reg = CENTROIDES_REGIONS.get(str(reg["nom"]), NOEUD_RESEAU)
             est_export = solde < 0
             src_geo = pos_reg if est_export else NOEUD_RESEAU
             dst_geo = NOEUD_RESEAU if est_export else pos_reg
@@ -312,7 +314,7 @@ def generer_html_carte_flux(
 
     offsets_labels: dict[str, tuple[float, float]] = {
         "Île-de-France": (0.0, -34.0),
-        "Auvergne-Rhône-Alpes": (52.0, -14.0),
+        "Auvergne-Rhône-Alpes": (90.0, 4.0),
         "Occitanie": (0.0, 26.0),
     }
 
@@ -327,9 +329,10 @@ def generer_html_carte_flux(
         coords = CENTROIDES_REGIONS.get(nom, NOEUD_RESEAU)
         px, py = _projeter(*coords)
         ox, oy = offsets_labels.get(nom, (0.0, -28.0))
-        lx = max(72.0, min(488.0, px + ox))
-        ly = max(24.0, min(500.0, py + oy))
         largeur_box = max(116, len(nom) * 6 + 18)
+        marge_x = largeur_box / 2.0 + 6.0
+        lx = max(marge_x, min(560.0 - marge_x, px + ox))
+        ly = max(24.0, min(500.0, py + oy))
 
         noeuds_actifs.append(
             f'<circle cx="{px}" cy="{py}" r="14" fill="{couleur}" '
@@ -497,6 +500,9 @@ body {{
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+  max-height: 365px;
+  overflow-y: auto;
+  padding-right: 4px;
 }}
 .reg-row {{
   border: 1px solid #DDDDDD;
