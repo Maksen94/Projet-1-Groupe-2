@@ -22,6 +22,7 @@ from app.dsfr_theme import (
     afficher_bandeau_perimetre,
     afficher_callout_dsfr,
     afficher_entete_dsfr,
+    afficher_faq_dsfr,
     afficher_fiches_regions_dsfr,
     afficher_kpis_dsfr,
     afficher_pied_de_page_dsfr,
@@ -315,12 +316,12 @@ for reg in regions_choisies:
     if part_nuc_prod >= 5.0:
         suffixe = " (Golfech)" if reg == "Occitanie" else ""
         resume_prod = (
-            f"Prod. : {formater(part_enr_prod, 0)} % EnR · "
+            f"Prod : {formater(part_enr_prod, 0)} % EnR · "
             f"{formater(part_nuc_prod, 0)} % Nucléaire{suffixe}"
         )
     else:
         resume_prod = (
-            f"Prod. : {formater(part_enr_prod, 0)} % EnR · "
+            f"Prod : {formater(part_enr_prod, 0)} % EnR · "
             f"1re filière : {filiere_dom}"
         )
 
@@ -657,6 +658,38 @@ with onglet_details:
                 for col in filieres_twh
             },
         },
+    )
+
+    afficher_faq_dsfr(
+        "Mini-FAQ — Comprendre les indicateurs",
+        [
+            (
+                "C'est quoi une EnR ?",
+                "Une <strong>énergie renouvelable (EnR)</strong> provient de "
+                "sources naturelles inépuisables à l'échelle humaine. Dans "
+                "éCO2mix RTE, les 4 filières EnR retenues sont "
+                "l'<strong>éolien</strong>, le <strong>solaire</strong>, "
+                "l'<strong>hydraulique</strong> et les "
+                "<strong>bioénergies</strong> (biomasse, biogaz, déchets). Le "
+                "nucléaire est bas-carbone mais non renouvelable.",
+            ),
+            (
+                "Comment lire le solde des échanges ?",
+                "Un solde <strong>positif (&gt; 0)</strong> signifie que la "
+                "région est <strong>importatrice nette</strong> (elle reçoit de "
+                "l'électricité des régions voisines). Un solde "
+                "<strong>négatif (&lt; 0)</strong> signifie qu'elle est "
+                "<strong>exportatrice nette</strong>.",
+            ),
+            (
+                "Pourquoi MW × 0,5 h = MWh ?",
+                "RTE publie des puissances moyennes en <strong>MW</strong> "
+                "mesurées toutes les <strong>30 minutes</strong> (0,5 heure). "
+                "Multiplier chaque relevé par <code>0,5 h</code> convertit la "
+                "puissance instantanée en énergie cumulée (<strong>MWh</strong> "
+                "puis <strong>TWh</strong>).",
+            ),
+        ],
     )
 
     limites_html = (

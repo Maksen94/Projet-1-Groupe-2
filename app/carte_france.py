@@ -1,6 +1,7 @@
-"""Carte de France animée hors-ligne des flux électriques régionaux."""
+"""Carte de France interactive et animée (hors-ligne) des flux électriques."""
 
 import html
+import json
 import math
 
 import pandas as pd
@@ -12,6 +13,15 @@ LON_MIN = -5.4
 LAT_MIN = 41.2
 COS_LAT = math.cos(math.radians(46.5))
 ECHELLE = 46.2
+
+COULEURS_FILIERES: dict[str, str] = {
+    "Hydraulique": "#18753C",
+    "Eolien": "#009081",
+    "Solaire": "#D9822B",
+    "Bioénergies": "#5C8D3E",
+    "Nucléaire": "#000091",
+    "Thermique": "#7F8C8D",
+}
 
 CONTOUR_HEXAGONE: list[tuple[float, float]] = [
     (2.55, 51.09),
@@ -113,7 +123,6 @@ def _chemin_courbe(
     dist = math.hypot(dx, dy) or 1.0
     ux, uy = dx / dist, dy / dist
 
-    # Raccourcit légèrement départ et arrivée pour dégager les pastilles
     sx = x1 + ux * 12.0
     sy = y1 + uy * 12.0
     ex = x2 - ux * 15.0
@@ -125,25 +134,27 @@ def _chemin_courbe(
 
 
 def _construire_flux(
-    donnees_regions: list[dict[str, float | str]],
+    donnees_regions: list[dict[str, object]],
 ) -> list[dict[str, object]]:
     """Détermine les flux directionnels animés entre régions et réseau."""
-    exportatrices = [r for r in donnees_regions if float(r["solde"]) < 0]
-    importatrices = [r for r in donnees_regions if float(r["solde"]) > 0]
+    exportatrices = [r for r in donnees_regions if float(r["solde"]) < 0]  # type: ignore[arg-type]
+    importatrices = [r for r in donnees_regions if float(r["solde"]) > 0]  # type: ignore[arg-type]
 
     flux: list[dict[str, object]] = []
     paires_creees = 0
 
     if exportatrices and importatrices:
-        total_imp = sum(float(r["solde"]) for r in importatrices) or 1.0
-        total_exp = sum(abs(float(r["solde"])) for r in exportatrices)
+        total_imp = sum(float(r["solde"]) for r in importatrices) or 1.0  # type: ignore[arg-type]
+        total_exp = sum(abs(float(r["solde"])) for r in exportatrices)  # type: ignore[arg-type]
 
         for exp in exportatrices:
-            pos_exp = CENTROIDES_REGIONS.get(str(exp["nom"]), NOEUD_RESEAU)
-            cap_exp = abs(float(exp["solde"]))
+            nom_exp = str(exp["nom"])
+            pos_exp = CENTROIDES_REGIONS.get(nom_exp, NOEUD_RESEAU)
+            cap_exp = abs(float(exp["solde"]))  # type: ignore[arg-type]
             for idx, imp in enumerate(importatrices):
-                pos_imp = CENTROIDES_REGIONS.get(str(imp["nom"]), NOEUD_RESEAU)
-                part = float(imp["solde"]) / total_imp
+                nom_imp = str(imp["nom"])
+                pos_imp = CENTROIDES_REGIONS.get(nom_imp, NOEUD_RESEAU)
+                part = float(imp["solde"]) / total_imp  # type: ignore[arg-type]
                 volume = round(min(cap_exp, total_imp) * part, 1)
                 courbure = 26.0 if idx % 2 == 0 else -26.0
                 flux.append(
@@ -151,38 +162,41 @@ def _construire_flux(
                         "id": f"flux-{paires_creees}",
                         "src": pos_exp,
                         "dst": pos_imp,
+                        "src_nom": nom_exp,
+                        "dst_nom": nom_imp,
                         "courbure": courbure,
                         "volume": max(volume, 5.0),
                         "principal": volume >= 50.0,
-                        "label": f"{exp['nom']} → {imp['nom']}",
                     }
                 )
                 paires_creees += 1
 
-        # Complément depuis le réseau national si l'import net dépasse l'export
         if total_imp > total_exp + 10.0:
-            cible = max(importatrices, key=lambda r: float(r["solde"]))
-            pos_cible = CENTROIDES_REGIONS.get(str(cible["nom"]), NOEUD_RESEAU)
+            cible = max(importatrices, key=lambda r: float(r["solde"]))  # type: ignore[arg-type]
+            nom_cible = str(cible["nom"])
+            pos_cible = CENTROIDES_REGIONS.get(nom_cible, NOEUD_RESEAU)
             reste = round(total_imp - total_exp, 1)
             flux.append(
                 {
                     "id": f"flux-{paires_creees}",
                     "src": NOEUD_RESEAU,
                     "dst": pos_cible,
+                    "src_nom": "Réseau national",
+                    "dst_nom": nom_cible,
                     "courbure": -22.0,
                     "volume": reste,
                     "principal": False,
                     "reseau": True,
-                    "label": f"Réseau national → {cible['nom']}",
                 }
             )
             paires_creees += 1
     else:
         for idx, reg in enumerate(donnees_regions):
-            solde = float(reg["solde"])
+            solde = float(reg["solde"])  # type: ignore[arg-type]
             if solde == 0:
                 continue
-            pos_reg = CENTROIDES_REGIONS.get(str(reg["nom"]), NOEUD_RESEAU)
+            nom_reg = str(reg["nom"])
+            pos_reg = CENTROIDES_REGIONS.get(nom_reg, NOEUD_RESEAU)
             est_export = solde < 0
             src_geo = pos_reg if est_export else NOEUD_RESEAU
             dst_geo = NOEUD_RESEAU if est_export else pos_reg
@@ -192,20 +206,16 @@ def _construire_flux(
                     "id": f"flux-{paires_creees}",
                     "src": src_geo,
                     "dst": dst_geo,
+                    "src_nom": nom_reg if est_export else "Réseau national",
+                    "dst_nom": "Réseau national" if est_export else nom_reg,
                     "courbure": courbure,
                     "volume": max(abs(solde), 5.0),
                     "principal": True,
                     "reseau": True,
-                    "label": (
-                        f"{reg['nom']} → Réseau national"
-                        if est_export
-                        else f"Réseau national → {reg['nom']}"
-                    ),
                 }
             )
             paires_creees += 1
 
-    # Normalise src/dst en coordonnées projetées
     flux_final: list[dict[str, object]] = []
     for item in flux:
         src_px = _projeter(*item["src"])  # type: ignore[misc]
@@ -220,47 +230,108 @@ def _formater_fr(nombre: float, decimales: int = 1) -> str:
     return f"{nombre:,.{decimales}f}".replace(",", " ").replace(".", ",")
 
 
+def _extraire_filieres_region(
+    row: pd.Series,
+    filieres_twh: list[str],
+    enr_noms: set[str],
+    prod_tot: float,
+) -> list[dict[str, object]]:
+    """Construit la liste triée des filières de production d'une région."""
+    if prod_tot <= 0:
+        return []
+    filieres: list[dict[str, object]] = []
+    for col_twh in filieres_twh:
+        nom_fil = col_twh.replace(" (TWh)", "")
+        val_twh = float(row[col_twh])
+        if val_twh <= 0:
+            continue
+        pct = round(val_twh / prod_tot * 100.0, 1)
+        filieres.append(
+            {
+                "nom": nom_fil,
+                "twh": val_twh,
+                "twh_str": f"{_formater_fr(val_twh, 2)} TWh",
+                "pct": pct,
+                "pct_str": f"{_formater_fr(pct, 1)} %",
+                "est_enr": nom_fil in enr_noms,
+                "couleur": COULEURS_FILIERES.get(nom_fil, "#666666"),
+            }
+        )
+    filieres.sort(key=lambda f: float(f["twh"]), reverse=True)  # type: ignore[arg-type]
+    return filieres
+
+
 def generer_html_carte_flux(
     recap_df: pd.DataFrame,
     regions_choisies: list[str],
     resume_global: dict[str, str],
 ) -> str:
-    """Génère le composant HTML/SVG complet de la carte animée des flux."""
+    """Génère la carte interactive SVG/JS hors-ligne avec zoom et bulle mix."""
     recap_idx = recap_df.set_index("Région")
     filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
     enr_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_ENR]
+    enr_noms = {c.replace(" (MW)", "") for c in COLONNES_ENR}
 
-    donnees_regions: list[dict[str, float | str]] = []
+    donnees_regions: list[dict[str, object]] = []
+    regions_json: dict[str, dict[str, object]] = {}
+
     for reg in regions_choisies:
         if reg not in recap_idx.index:
             continue
+        nom_str = str(reg)
         row = recap_idx.loc[reg]
         prod_tot = float(row[filieres_twh].astype(float).sum())
         prod_enr = float(row[enr_twh].astype(float).sum())
         part_enr_prod = (prod_enr / prod_tot * 100.0) if prod_tot > 0 else 0.0
+        solde = float(row["Solde échanges (TWh)"])
+        est_export = solde < 0
+        signe = "" if est_export else "+"
+        solde_str = f"{signe}{_formater_fr(solde, 1)} TWh"
+        coords = CENTROIDES_REGIONS.get(nom_str, NOEUD_RESEAU)
+        px, py = _projeter(*coords)
+        filieres = _extraire_filieres_region(row, filieres_twh, enr_noms, prod_tot)
+
         donnees_regions.append(
             {
-                "nom": str(reg),
+                "nom": nom_str,
                 "conso": float(row["Conso (TWh)"]),
                 "taux_enr": float(row["Taux EnR (%)"]),
                 "part_enr_prod": part_enr_prod,
-                "solde": float(row["Solde échanges (TWh)"]),
+                "solde": solde,
             }
         )
+        regions_json[nom_str] = {
+            "nom": nom_str,
+            "px": px,
+            "py": py,
+            "est_export": est_export,
+            "statut": "Exportateur net" if est_export else "Importateur net",
+            "solde_str": solde_str,
+            "conso_str": f"{_formater_fr(float(row['Conso (TWh)']), 2)} TWh",
+            "taux_enr_str": f"{_formater_fr(float(row['Taux EnR (%)']), 1)} %",
+            "part_enr_prod_str": f"{_formater_fr(part_enr_prod, 0)} %",
+            "pointe_str": f"{_formater_fr(float(row['Pointe max (MW)']), 0)} MW",
+            "flux_dir": (
+                "Flux sortant : exporte vers le réseau et les régions en déficit."
+                if est_export
+                else "Flux entrant : importée depuis les régions exportatrices."
+            ),
+            "filieres": filieres,
+        }
 
     flux = _construire_flux(donnees_regions)
     affiche_noeud_reseau = any(bool(f.get("reseau")) for f in flux)
 
-    # SVG : contours de la France et de la Corse
     poly_hexagone = _contour_svg(CONTOUR_HEXAGONE)
     poly_corse = _contour_svg(CONTOUR_CORSE)
 
-    # SVG : courbes de flux et particules animées
     defs_chemins: list[str] = []
     couches_flux: list[str] = []
     for item in flux:
         fid = str(item["id"])
         chemin = str(item["path"])
+        src_nom = html.escape(str(item.get("src_nom", "")))
+        dst_nom = html.escape(str(item.get("dst_nom", "")))
         principal = bool(item["principal"])
         est_reseau = bool(item.get("reseau"))
         largeur = 4.5 if principal else 2.6
@@ -271,6 +342,7 @@ def generer_html_carte_flux(
 
         defs_chemins.append(f'<path id="{fid}" d="{chemin}" />')
         couches_flux.append(
+            f'<g class="flux-groupe" data-src="{src_nom}" data-dst="{dst_nom}">'
             f'<path d="{chemin}" fill="none" stroke="{couleur}" '
             f'stroke-opacity="0.22" stroke-width="{largeur + 2.5}" '
             'stroke-linecap="round" />'
@@ -284,9 +356,9 @@ def generer_html_carte_flux(
             f'<animateMotion dur="{duree}" begin="{duree_demi}" '
             f'repeatCount="indefinite"><mpath href="#{fid}" /></animateMotion>'
             "</circle>"
+            "</g>"
         )
 
-    # SVG : points des régions non sélectionnées + régions actives
     points_fond: list[str] = []
     selection_set = {str(r["nom"]) for r in donnees_regions}
     for nom_reg, coords in CENTROIDES_REGIONS.items():
@@ -320,7 +392,8 @@ def generer_html_carte_flux(
 
     for reg in donnees_regions:
         nom = str(reg["nom"])
-        solde = float(reg["solde"])
+        nom_safe = html.escape(nom)
+        solde = float(reg["solde"])  # type: ignore[arg-type]
         est_export = solde < 0
         couleur = "#18753C" if est_export else "#B34000"
         fond_badge = "#E9FBF0" if est_export else "#FFF1EE"
@@ -335,38 +408,42 @@ def generer_html_carte_flux(
         ly = max(24.0, min(500.0, py + oy))
 
         noeuds_actifs.append(
+            f'<g class="region-noeud" data-region="{nom_safe}" '
+            f'role="button" tabindex="0" aria-label="Zoomer sur {nom_safe}">'
+            f'<circle cx="{px}" cy="{py}" r="24" fill="transparent" />'
             f'<circle cx="{px}" cy="{py}" r="14" fill="{couleur}" '
             'fill-opacity="0.18" class="halo-pulsant" />'
             f'<circle cx="{px}" cy="{py}" r="7.5" fill="{couleur}" '
-            'stroke="#FFFFFF" stroke-width="2.5" />'
+            'stroke="#FFFFFF" stroke-width="2.5" class="region-pastille" />'
             f'<g transform="translate({lx:.1f}, {ly:.1f})">'
             f'<rect x="{-largeur_box / 2:.1f}" y="-16" width="{largeur_box}" '
-            'height="33" rx="2" fill="#FFFFFF" stroke="#DDDDDD" stroke-width="1" />'
+            'height="33" rx="2" fill="#FFFFFF" stroke="#DDDDDD" '
+            'stroke-width="1" class="region-box" />'
             f'<rect x="{-largeur_box / 2:.1f}" y="-16" width="4" height="33" '
             f'fill="{couleur}" />'
             f'<text x="2" y="-3" text-anchor="middle" font-size="10.5" '
-            f'font-weight="700" fill="#161616">{html.escape(nom)}</text>'
+            f'font-weight="700" fill="#161616">{nom_safe}</text>'
             f'<rect x="-42" y="2" width="84" height="13" rx="2" '
             f'fill="{fond_badge}" />'
             f'<text x="0" y="11.5" text-anchor="middle" font-size="9.5" '
             f'font-weight="700" fill="{couleur}">{html.escape(solde_txt)}</text>'
             "</g>"
+            "</g>"
         )
 
-    # Panneau droit : synthèse générale + 1 ligne par région
     cartes_droite: list[str] = []
     for reg in donnees_regions:
         nom = html.escape(str(reg["nom"]))
-        solde = float(reg["solde"])
+        solde = float(reg["solde"])  # type: ignore[arg-type]
         est_export = solde < 0
         classe_badge = "badge-exp" if est_export else "badge-imp"
         statut = "Exportateur net" if est_export else "Importateur net"
         signe = "" if est_export else "+"
         solde_str = f"{signe}{_formater_fr(solde, 1)} TWh"
-        enr_conso = _formater_fr(float(reg["taux_enr"]), 1)
-        enr_prod = _formater_fr(float(reg["part_enr_prod"]), 0)
+        enr_conso = _formater_fr(float(reg["taux_enr"]), 1)  # type: ignore[arg-type]
+        enr_prod = _formater_fr(float(reg["part_enr_prod"]), 0)  # type: ignore[arg-type]
         cartes_droite.append(
-            '<div class="reg-row">'
+            f'<div class="reg-row" data-region="{nom}" role="button" tabindex="0">'
             '<div class="reg-row__head">'
             f'<span class="reg-row__name">{nom}</span>'
             f'<span class="reg-badge {classe_badge}">{statut}</span>'
@@ -383,6 +460,7 @@ def generer_html_carte_flux(
     enr_glob = html.escape(resume_global.get("taux_enr", "-"))
     solde_glob = html.escape(resume_global.get("solde", "-"))
     periode_glob = html.escape(resume_global.get("periode", "-"))
+    json_donnees = json.dumps(regions_json, ensure_ascii=False).replace("</", "<\\/")
 
     return f"""<!DOCTYPE html>
 <html lang="fr">
@@ -417,11 +495,161 @@ body {{
   flex-direction: column;
   justify-content: space-between;
 }}
+.carte-header {{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.2rem;
+}}
 .carte-titre {{
   font-size: 0.95rem;
   font-weight: 800;
   color: #161616;
-  margin: 0 0 0.25rem 0;
+  margin: 0;
+}}
+.carte-indice {{
+  font-size: 0.74rem;
+  color: #666666;
+  margin: 0 0 0.35rem 0;
+}}
+.carte-stage {{
+  position: relative;
+  width: 100%;
+  background: #FAFBFF;
+}}
+.zoom-controls {{
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  z-index: 8;
+}}
+.zoom-btn {{
+  background: #FFFFFF;
+  color: #000091;
+  border: 1px solid #000091;
+  border-radius: 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.22rem 0.5rem;
+  cursor: pointer;
+  line-height: 1.2;
+}}
+.zoom-btn:hover {{
+  background: #F5F5FE;
+}}
+.region-noeud {{
+  cursor: pointer;
+}}
+.region-noeud:hover .region-box {{
+  stroke: #000091;
+  stroke-width: 1.8;
+}}
+.region-noeud.noeud-actif .region-box {{
+  stroke: #000091;
+  stroke-width: 2.2;
+}}
+.flux-groupe {{
+  transition: opacity 0.22s ease;
+}}
+.flux-groupe.flux-attenue {{
+  opacity: 0.2;
+}}
+.flux-groupe.flux-actif {{
+  opacity: 1;
+}}
+.region-popover {{
+  display: none;
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  width: min(325px, calc(100% - 20px));
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid #DDDDDD;
+  border-left: 4px solid #000091;
+  box-shadow: 0 8px 24px rgba(0, 0, 18, 0.14);
+  padding: 0.65rem 0.8rem;
+  z-index: 10;
+}}
+.region-popover.visible {{
+  display: block;
+}}
+.pop-head {{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  margin-bottom: 0.3rem;
+}}
+.pop-title {{
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #161616;
+  margin: 0;
+}}
+.pop-head-right {{
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}}
+.pop-close {{
+  background: transparent;
+  border: 1px solid #DDDDDD;
+  color: #3A3A3A;
+  font-size: 0.85rem;
+  font-weight: 700;
+  width: 22px;
+  height: 22px;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+  padding: 0;
+}}
+.pop-close:hover {{
+  background: #F5F5FE;
+  color: #000091;
+  border-color: #000091;
+}}
+.pop-meta {{
+  font-size: 0.74rem;
+  color: #3A3A3A;
+  margin-bottom: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}}
+.pop-bars {{
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.45rem;
+}}
+.pop-bar-row {{
+  font-size: 0.72rem;
+}}
+.pop-bar-top {{
+  display: flex;
+  justify-content: space-between;
+  color: #161616;
+  margin-bottom: 2px;
+  font-variant-numeric: tabular-nums;
+}}
+.pop-bar-track {{
+  width: 100%;
+  height: 6px;
+  background: #EEEEEE;
+}}
+.pop-bar-fill {{
+  height: 6px;
+}}
+.pop-flux {{
+  font-size: 0.7rem;
+  color: #000091;
+  font-weight: 600;
+  margin: 0;
+  padding-top: 0.35rem;
+  border-top: 1px solid #EEEEEE;
 }}
 .carte-legende {{
   display: flex;
@@ -508,6 +736,17 @@ body {{
   border: 1px solid #DDDDDD;
   background: #FFFFFF;
   padding: 0.7rem 0.85rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}}
+.reg-row:hover {{
+  background: #F5F5FE;
+  border-color: #000091;
+}}
+.reg-row.reg-row--active {{
+  border-color: #000091;
+  border-left: 4px solid #000091;
+  background: #F5F5FE;
 }}
 .reg-row__head {{
   display: flex;
@@ -555,29 +794,58 @@ body {{
 <body>
 <div class="carte-layout">
   <div class="carte-panel">
-    <p class="carte-titre">Flux électriques nets entre régions ({periode_glob})</p>
-    <svg viewBox="0 0 560 540" width="100%" height="445"
-         xmlns="http://www.w3.org/2000/svg" role="img"
-         aria-label="Carte animée des flux électriques régionaux">
-      <defs>
-        <marker id="fleche-principale" viewBox="0 0 10 10" refX="8" refY="5"
-                markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#000091" />
-        </marker>
-        <marker id="fleche-reseau" viewBox="0 0 10 10" refX="8" refY="5"
-                markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-          <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#4E68B2" />
-        </marker>
-        {"".join(defs_chemins)}
-      </defs>
-      <polygon points="{poly_hexagone}" fill="#EEF2FF" stroke="#94A3B8"
-               stroke-width="1.6" stroke-linejoin="round" />
-      <polygon points="{poly_corse}" fill="#EEF2FF" stroke="#94A3B8"
-               stroke-width="1.5" stroke-linejoin="round" />
-      {"".join(points_fond)}
-      {"".join(couches_flux)}
-      {"".join(noeuds_actifs)}
-    </svg>
+    <div>
+      <div class="carte-header">
+        <p class="carte-titre">Flux électriques nets entre régions ({periode_glob})</p>
+      </div>
+      <p class="carte-indice">
+        Cliquez sur une région pour zoomer et détailler son mix d'énergies.
+      </p>
+    </div>
+    <div class="carte-stage">
+      <div class="zoom-controls">
+        <button type="button" class="zoom-btn" id="btn-zoom-in"
+                title="Zoomer">+</button>
+        <button type="button" class="zoom-btn" id="btn-zoom-out"
+                title="Dézoomer">&minus;</button>
+        <button type="button" class="zoom-btn" id="btn-zoom-reset">Vue France</button>
+      </div>
+      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="445"
+           xmlns="http://www.w3.org/2000/svg" role="img"
+           aria-label="Carte interactive animée des flux électriques régionaux">
+        <defs>
+          <marker id="fleche-principale" viewBox="0 0 10 10" refX="8" refY="5"
+                  markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#000091" />
+          </marker>
+          <marker id="fleche-reseau" viewBox="0 0 10 10" refX="8" refY="5"
+                  markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#4E68B2" />
+          </marker>
+          {"".join(defs_chemins)}
+        </defs>
+        <polygon points="{poly_hexagone}" fill="#EEF2FF" stroke="#94A3B8"
+                 stroke-width="1.6" stroke-linejoin="round" />
+        <polygon points="{poly_corse}" fill="#EEF2FF" stroke="#94A3B8"
+                 stroke-width="1.5" stroke-linejoin="round" />
+        {"".join(points_fond)}
+        {"".join(couches_flux)}
+        {"".join(noeuds_actifs)}
+      </svg>
+      <div class="region-popover" id="region-popover" aria-live="polite">
+        <div class="pop-head">
+          <p class="pop-title" id="pop-title"></p>
+          <div class="pop-head-right">
+            <span class="reg-badge" id="pop-badge"></span>
+            <button type="button" class="pop-close" id="pop-close"
+                    aria-label="Fermer">&times;</button>
+          </div>
+        </div>
+        <div class="pop-meta" id="pop-meta"></div>
+        <div class="pop-bars" id="pop-bars"></div>
+        <p class="pop-flux" id="pop-flux"></p>
+      </div>
+    </div>
     <div class="carte-legende">
       <span class="leg-item">
         <span class="leg-dot" style="background:#18753C;"></span>Exportateur net (&lt; 0)
@@ -617,6 +885,152 @@ body {{
     </p>
   </div>
 </div>
+<script>
+(function() {{
+  const REGIONS = {json_donnees};
+  const svg = document.getElementById("carte-svg");
+  const popover = document.getElementById("region-popover");
+  const popTitle = document.getElementById("pop-title");
+  const popBadge = document.getElementById("pop-badge");
+  const popMeta = document.getElementById("pop-meta");
+  const popBars = document.getElementById("pop-bars");
+  const popFlux = document.getElementById("pop-flux");
+  const FULL_VB = {{ x: 0, y: 0, w: 560, h: 540 }};
+  let vbActuel = {{ ...FULL_VB }};
+  let regionActive = null;
+  let animId = null;
+
+  function animerViewBox(cible) {{
+    if (animId) cancelAnimationFrame(animId);
+    const depart = {{ ...vbActuel }};
+    const debut = performance.now();
+    const duree = 320;
+    function etape(maintenant) {{
+      const t = Math.min(1, (maintenant - debut) / duree);
+      const ease = 1 - Math.pow(1 - t, 3);
+      vbActuel = {{
+        x: depart.x + (cible.x - depart.x) * ease,
+        y: depart.y + (cible.y - depart.y) * ease,
+        w: depart.w + (cible.w - depart.w) * ease,
+        h: depart.h + (cible.h - depart.h) * ease,
+      }};
+      svg.setAttribute(
+        "viewBox",
+        vbActuel.x.toFixed(1) + " " + vbActuel.y.toFixed(1) + " " +
+        vbActuel.w.toFixed(1) + " " + vbActuel.h.toFixed(1)
+      );
+      if (t < 1) animId = requestAnimationFrame(etape);
+    }}
+    animId = requestAnimationFrame(etape);
+  }}
+
+  function bornerViewBox(cx, cy, w) {{
+    const width = Math.max(180, Math.min(560, w));
+    const height = width * (540 / 560);
+    const x = Math.max(0, Math.min(560 - width, cx - width / 2));
+    const y = Math.max(0, Math.min(540 - height, cy - height / 2));
+    return {{ x, y, w: width, h: height }};
+  }}
+
+  function mettreAJourSurbrillance(nom) {{
+    document.querySelectorAll(".flux-groupe").forEach((g) => {{
+      if (!nom) {{
+        g.classList.remove("flux-attenue", "flux-actif");
+      }} else if (g.dataset.src === nom || g.dataset.dst === nom) {{
+        g.classList.add("flux-actif");
+        g.classList.remove("flux-attenue");
+      }} else {{
+        g.classList.add("flux-attenue");
+        g.classList.remove("flux-actif");
+      }}
+    }});
+    document.querySelectorAll(".region-noeud").forEach((n) => {{
+      n.classList.toggle("noeud-actif", n.dataset.region === nom);
+    }});
+    document.querySelectorAll(".reg-row").forEach((r) => {{
+      r.classList.toggle("reg-row--active", r.dataset.region === nom);
+    }});
+  }}
+
+  function afficherBulle(data) {{
+    popTitle.textContent = data.nom;
+    popBadge.textContent = data.statut + " (" + data.solde_str + ")";
+    popBadge.className = "reg-badge " + (data.est_export ? "badge-exp" : "badge-imp");
+    popMeta.textContent =
+      "Conso : " + data.conso_str + "  ·  EnR/conso : " + data.taux_enr_str +
+      "  ·  EnR/prod : " + data.part_enr_prod_str;
+
+    popBars.replaceChildren();
+    data.filieres.forEach((f) => {{
+      const row = document.createElement("div");
+      row.className = "pop-bar-row";
+      const top = document.createElement("div");
+      top.className = "pop-bar-top";
+      const lbl = document.createElement("span");
+      lbl.textContent = f.nom + (f.est_enr ? " (EnR)" : "");
+      const val = document.createElement("strong");
+      val.textContent = f.twh_str + " · " + f.pct_str;
+      top.append(lbl, val);
+
+      const track = document.createElement("div");
+      track.className = "pop-bar-track";
+      const fill = document.createElement("div");
+      fill.className = "pop-bar-fill";
+      fill.style.width = Math.max(2, f.pct) + "%";
+      fill.style.backgroundColor = f.couleur;
+      track.append(fill);
+
+      row.append(top, track);
+      popBars.append(row);
+    }});
+    popFlux.textContent = data.flux_dir;
+    popover.classList.add("visible");
+  }}
+
+  function reinitialiserVue() {{
+    regionActive = null;
+    popover.classList.remove("visible");
+    mettreAJourSurbrillance(null);
+    animerViewBox(FULL_VB);
+  }}
+
+  function selectionnerRegion(nom) {{
+    if (!nom || !REGIONS[nom]) return;
+    if (regionActive === nom) {{
+      reinitialiserVue();
+      return;
+    }}
+    regionActive = nom;
+    const d = REGIONS[nom];
+    animerViewBox(bornerViewBox(d.px, d.py, 300));
+    mettreAJourSurbrillance(nom);
+    afficherBulle(d);
+  }}
+
+  document.querySelectorAll(".region-noeud, .reg-row").forEach((el) => {{
+    el.addEventListener("click", () => selectionnerRegion(el.dataset.region));
+    el.addEventListener("keydown", (ev) => {{
+      if (ev.key === "Enter" || ev.key === " ") {{
+        ev.preventDefault();
+        selectionnerRegion(el.dataset.region);
+      }}
+    }});
+  }});
+
+  document.getElementById("pop-close").addEventListener("click", reinitialiserVue);
+  document.getElementById("btn-zoom-reset").addEventListener("click", reinitialiserVue);
+  document.getElementById("btn-zoom-in").addEventListener("click", () => {{
+    const cx = vbActuel.x + vbActuel.w / 2;
+    const cy = vbActuel.y + vbActuel.h / 2;
+    animerViewBox(bornerViewBox(cx, cy, vbActuel.w * 0.78));
+  }});
+  document.getElementById("btn-zoom-out").addEventListener("click", () => {{
+    const cx = vbActuel.x + vbActuel.w / 2;
+    const cy = vbActuel.y + vbActuel.h / 2;
+    animerViewBox(bornerViewBox(cx, cy, vbActuel.w * 1.28));
+  }});
+}})();
+</script>
 </body>
 </html>"""
 
@@ -626,6 +1040,6 @@ def afficher_carte_flux_france(
     regions_choisies: list[str],
     resume_global: dict[str, str],
 ) -> None:
-    """Intègre la carte animée des flux dans le tableau de bord Streamlit."""
+    """Intègre la carte interactive animée des flux dans Streamlit."""
     html_carte = generer_html_carte_flux(recap_df, regions_choisies, resume_global)
-    st.iframe(html_carte, width="stretch", height=575)
+    st.iframe(html_carte, width="stretch", height=600)

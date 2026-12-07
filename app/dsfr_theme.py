@@ -656,6 +656,61 @@ header[data-testid="stHeader"] {{
     margin-bottom: 0.35rem;
 }}
 
+/* Mini-FAQ DSFR (.fr-faq) */
+.fr-faq {{
+    margin: 1rem 0 1.25rem 0;
+    border-top: 1px solid {BORDURE_GRISE};
+}}
+
+.fr-faq__heading {{
+    margin: 1rem 0 0.5rem 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: {TEXTE_TITRE};
+}}
+
+.fr-faq-item {{
+    background-color: #FFFFFF;
+    border-bottom: 1px solid {BORDURE_GRISE};
+    border-left: 3px solid transparent;
+}}
+
+.fr-faq-item[open] {{
+    border-left-color: {BLEU_FRANCE};
+}}
+
+.fr-faq-question {{
+    list-style: none;
+    cursor: pointer;
+    padding: 0.75rem 0.9rem;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: {BLEU_FRANCE};
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}}
+
+.fr-faq-question::-webkit-details-marker {{
+    display: none;
+}}
+
+.fr-faq-question:hover {{
+    background-color: {BLEU_FRANCE_FOND};
+}}
+
+.fr-faq-item[open] .fr-region-arrow {{
+    transform: rotate(180deg);
+}}
+
+.fr-faq-answer {{
+    padding: 0 0.9rem 0.85rem 0.9rem;
+    font-size: 0.88rem;
+    color: {TEXTE_COURANT};
+    line-height: 1.5;
+}}
+
 /* Pied de page officiel DSFR */
 .fr-footer {{
     border-top: 2px solid {BLEU_FRANCE};
@@ -868,6 +923,25 @@ def afficher_callout_dsfr(titre: str, contenu_html: str) -> None:
 <p class="fr-callout__title">{titre_safe}</p>
 <div class="fr-callout__body">{contenu_html}</div>
 </div>
+"""
+    st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
+
+
+def afficher_faq_dsfr(titre: str, questions: list[tuple[str, str]]) -> None:
+    """Affiche un accordéon mini-FAQ au format DSFR."""
+    titre_safe = html.escape(titre)
+    items_html = "".join(
+        '<details class="fr-faq-item">'
+        '<summary class="fr-faq-question">'
+        f'<span>{html.escape(q)}</span>{CHEVRON_SVG}'
+        "</summary>"
+        f'<div class="fr-faq-answer">{r}</div>'
+        "</details>"
+        for q, r in questions
+    )
+    bloc_html = f"""
+<p class="fr-faq__heading">{titre_safe}</p>
+<div class="fr-faq">{items_html}</div>
 """
     st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
 
