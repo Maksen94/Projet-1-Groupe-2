@@ -15,6 +15,8 @@
 | **ANO-05** | Filières de production (`Nucléaire`, `Eolien offshore`, etc.) | Confusion entre filière structurellement absente et production nulle | Récurrent selon les régions (ex: IDF sans nucléaire) | **Conservé / Documenté** (distinction NaN structurel vs 0 MW d'inactivité) | Évite de calculer des facteurs de charge absurdes |
 | **ANO-06** | `Date - Heure`, `Date`, `Heure` | Ruptures de continuité lors des bascules Été / Hiver | 2 bascules par an (mars et octobre) | **Corrigé** (horodatage UTC converti en `Europe/Paris`) | Évite les incohérences de pas temporel infra-journalier |
 | **ANO-07** | Ensemble des colonnes de puissance (MW) et `Nature` | Risque de confusion entre puissance instantanée (MW) et énergie (MWh) | 100 % des variables quantitatives physiques | **Normalisé** (facteur $0.5\,\text{h}$ appliqué aux cumuls temporels) | Garantit l'exactitude physique des bilans d'énergie en MWh |
+| **ANO-08** | `Consommation (MW)`, `Ech. physiques (MW)`, `Nature` | Créneau consolidé aberrant isolé en Île-de-France (`23/08/2026 18:00`) | 1 ligne sur 1 191 600 (0,00008 %) | **Conservé / Signalé** (traçabilité et mention en limites) | Explique une fréquence d'importation IDF de 99,998 % au lieu de 100 % |
+| **ANO-09** | `Code INSEE région`, `Population` (table INSEE) | Référentiel 2021 appliqué à 2021–2026 et Corse absente d'éCO2mix | 12 régions métropolitaines continentales | **Conservé / Documenté** (jointure interne contrôlée) | Biais démographique marginal en fin de période, zéro perte au croisement |
 
 ---
 
@@ -26,7 +28,7 @@
 * **Exemple observé :** Délimiteur `;` résiduel terminant chaque ligne du CSV brut.
 * **Ampleur :** 100 % des lignes brutes (1 191 744 enregistrements sur la période 2021-2026).
 * **Cause probable :** Export automatisé de la plateforme Open Data (ODRE/RTE) générant un séparateur supplémentaire sans entête.
-* **Traitement retenu :** **Exclu.** Suppression automatique via `drop_ghost_columns()` dans [`src/cleaning.py`](file:///Users/jujutravail/Projet-1-Groupe-2/src/cleaning.py).
+* **Traitement retenu :** **Exclu.** Suppression automatique via `drop_ghost_columns()` dans [`src/cleaning.py`](../src/cleaning.py).
 * **Impact sur l'analyse :** Aucun impact sur les métriques physiques ; libération mémoire et conformité stricte du schéma de données.
 
 ---
@@ -96,3 +98,25 @@
   $$\text{Énergie (MWh)} = \sum \text{Puissance (MW)} \times 0.5\,\text{h}$$
   Par ailleurs, la coexistence des statuts `Données définitives` (années consolidées N-1 et antérieures) et `Données consolidées` (mois récents de l'année en cours) est systématiquement explicitée sur les graphiques et le tableau de bord.
 * **Impact sur l'analyse :** Rigueur scientifique absolue dans les bilans énergétiques régionaux et respect strict du cahier des charges.
+
+---
+
+### ANO-08 : Créneau consolidé aberrant isolé en Île-de-France (`23/08/2026 18:00`)
+* **Colonne(s) concernée(s) :** `Consommation (MW)`, `Ech. physiques (MW)`, `Date - Heure`, `Nature`
+* **Description :** Un unique créneau horodatado en statut `Données consolidées` (`2026-08-23 18:00:00+02:00`) en Île-de-France enregistre `Consommation (MW) = 0,0` et `Ech. physiques (MW) = -6 722,0` (exportation apparente massive alors que la consommation régionale ne peut pas être nulle à 18h).
+* **Exemple observé :** `2026-08-23 18:00:00+02:00 | Données consolidées | Consommation (MW) = 0.0 | Ech. physiques (MW) = -6722.0`.
+* **Ampleur :** 1 ligne sur 1 191 600 enregistrements (0,00008 % du jeu de données).
+* **Cause probable :** Défaut ponctuel de télémesure ou de pré-consolidation sur une série encore provisoire (`Données consolidées` d'août 2026).
+* **Traitement retenu :** **Conservé / Signalé.** Conformément à la politique de traçabilité (aucune suppression arbitraire de valeur atypique sur données consolidées), l'enregistrement est conservé, signalé dans le tableau de bord et pris en compte dans les constats (fréquence d'importation francilienne de **99,998 %** et non 100 %).
+* **Impact sur l'analyse :** Impact négligeable sur les cumuls en TWh (3,36 GWh sur 353,1 TWh) et sur le solde moyen, mais impact direct sur le minimum (`Pointe_Max_Exportée`) et la fréquence stricte d'importation en Île-de-France.
+
+---
+
+### ANO-09 : Limites de couverture et d'actualité de la jointure INSEE
+* **Colonne(s) concernée(s) :** `Code INSEE région` (éCO2mix) & `Population` (référentiel INSEE)
+* **Description :** Le référentiel démographique mobilisé correspond aux populations municipales légales issues du recensement INSEE 2021 (en vigueur au 01/01/2024), appliqué uniformément sur toute la plage 2021–2026. Par ailleurs, la Corse (code 94) et les DROM ne figurent pas dans le jeu régional continental éCO2mix RTE.
+* **Exemple observé :** Population Île-de-France figée à `12 419 961` habitants pour 2021 comme pour 2026 ; 12 régions métropolitaines continentales couvertes.
+* **Ampleur :** 100 % des lignes jointes (1 191 600 lignes avant et après jointure interne, 0 perte et 0 duplication vérifiées par assertion).
+* **Cause probable :** Disponibilité décalée des recensements légaux annuels INSEE et périmètre du réseau continental RTE (hors systèmes insulaires non interconnectés).
+* **Traitement retenu :** **Conservé / Documenté.** Jointure interne contrôlée par `assert len(merged_df) == len(conso_df)` dans `src/population.py` et mention explicite de l'année de référence démographique dans le notebook et le tableau de bord.
+* **Impact sur l'analyse :** Légère sous- ou sur-estimation marginale (< 1 %) de l'indicateur par habitant sur les années 2024–2026 liée à l'évolution démographique naturelle, sans remise en cause de la hiérarchie inter-régionale.

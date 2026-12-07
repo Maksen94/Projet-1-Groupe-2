@@ -73,18 +73,17 @@
 
 ### Question 4 : Structure du mix, profil carbone et comparaison par habitant (EF-06 & EF-07)
 * **Énoncé analytique :** Quelle est la structure globale du mix de production électrique des 3 régions étudiées, son impact sur l'intensité carbone locale, et comment se comparent équitablement les régions une fois les volumes de consommation et de production rapportés à la population municipale ?
-* **Objectif métier :** Fournir une vision objective et normalisée aux décideurs régionaux, en évitant les biais de comparaison liés à la taille démographique des territoires.
+* **Objectif métier :** Fournir une vision objective et normalisée aux décideurs régionaux, en évitant les biais de comparaison liés à la taille démographique des territoires, et caractériser le poids des filières fossiles face au socle nucléaire et renouvelable.
 * **Indicateurs clés :**
   * Répartition en pourcentage du mix de production par filière (nucléaire, hydraulique, thermique, solaire, éolien, bioénergies).
   * Consommation annuelle par habitant (MWh / habitant).
   * Production renouvelable par habitant (MWh / habitant).
-  * Émissions directes ou taux estimé d'émissions associées au thermique.
+  * Part de la production thermique fossile (`Thermique (MW)`) par opposition aux filières bas-carbone (`Nucléaire (MW)` et EnR).
 * **Colonnes exactes mobilisées :**
   * Données éCO2mix RTE :
     * `Région`, `Date`
     * `Consommation (MW)`
     * `Nucléaire (MW)`, `Thermique (MW)`, `Eolien (MW)`, `Solaire (MW)`, `Hydraulique (MW)`, `Bioénergies (MW)`
-    * `Taux de Co2 (g/kWh)` (si disponible selon la période)
   * Données externes INSEE (jointure EF-06) :
     * `Code INSEE région` (clé de jointure normalisée)
     * `Population municipale` (référentiel de recensement de population légale INSEE)

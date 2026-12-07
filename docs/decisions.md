@@ -20,7 +20,7 @@
 * **Date d'effet :** 30 octobre 2026
 * **Auteur / Équipe :** Équipe Projet 1 - Groupe 2 (Justin, Aymen, Maksen)
 * **Contexte :** Le jeu de données brut `eco2mix-regional-cons-def.csv` couvre la période 2013-2026 avec plus de 2,87 millions de lignes (464 Mo). L'Annexe A.7 du cahier des charges spécifie expressément : *"éCO2mix régional consolidé et définitif, RTE, pas demi-heure depuis janvier 2021"*.
-* **Décision retenue :** Appliquer un filtre temporel strict `Date >= "2021-01-01"` au sein du pipeline [`src/cleaning.py`](file:///Users/jujutravail/Projet-1-Groupe-2/src/cleaning.py).
+* **Décision retenue :** Appliquer un filtre temporel strict `Date >= "2021-01-01"` au sein du pipeline [`src/cleaning.py`](../src/cleaning.py).
 * **Justification :**
   1. **Conformité au cahier des charges :** Respect rigoureux du cadre contractuel défini en Annexe A.7.
   2. **Homogénéité méthodologique :** Les filières EnR récentes (notamment l'essor massif du photovoltaïque et le début de l'éolien en mer) et les mécanismes de consolidation RTE ont évolué ; la période 2021-2026 offre une cohérence de mesure maximale.
