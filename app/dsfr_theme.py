@@ -52,6 +52,21 @@ MIME_PAR_EXTENSION = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
 }
+CHEVRON_SVG = (
+    '<svg class="fr-region-arrow" width="16" height="16" '
+    'viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" '
+    'aria-hidden="true">'
+    f'<path d="M4 6l4 4 4-4" stroke="{BLEU_FRANCE}" stroke-width="2" '
+    'stroke-linecap="round" stroke-linejoin="round" fill="none"/>'
+    "</svg>"
+)
+
+
+def _compacter_html(fragment: str) -> str:
+    """Supprime lignes vides et indentation pour éviter les blocs code Markdown."""
+    return "\n".join(
+        ligne.strip() for ligne in fragment.splitlines() if ligne.strip()
+    )
 
 
 @lru_cache(maxsize=16)
@@ -208,9 +223,10 @@ header[data-testid="stHeader"] {{
 }}
 
 .fr-header__service-tagline {{
-    margin: 0.2rem 0 0 0;
-    font-size: 0.86rem;
-    color: {TEXTE_SECONDAIRE};
+    margin: 0.25rem 0 0 0;
+    font-size: 0.88rem;
+    color: {TEXTE_COURANT};
+    line-height: 1.4;
 }}
 
 .fr-header__badges {{
@@ -273,13 +289,13 @@ header[data-testid="stHeader"] {{
     font-variant-numeric: tabular-nums;
 }}
 
-/* Fiches régionales cliquables (résumé au clic sans rechargement) */
+/* Fiches régionales cliquables en 2 niveaux (sans texte parasite) */
 .fr-regions-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
     gap: 0.85rem;
     align-items: start;
-    margin-bottom: 1.15rem;
+    margin-bottom: 1rem;
 }}
 
 .fr-region-accordion {{
@@ -287,6 +303,9 @@ header[data-testid="stHeader"] {{
     border: 1px solid {BORDURE_GRISE};
     border-left: 4px solid {BLEU_FRANCE};
     border-radius: 0;
+    box-sizing: border-box;
+    min-width: 0;
+    overflow: hidden;
 }}
 
 .fr-region-summary {{
@@ -294,9 +313,9 @@ header[data-testid="stHeader"] {{
     cursor: pointer;
     padding: 0.65rem 0.9rem;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+    flex-direction: column;
+    gap: 0.55rem;
+    box-sizing: border-box;
     transition: background-color 0.15s ease;
 }}
 
@@ -308,9 +327,17 @@ header[data-testid="stHeader"] {{
     background-color: {BLEU_FRANCE_FOND};
 }}
 
+.fr-region-summary__top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 40px;
+}}
+
 .fr-region-logo {{
-    max-height: 38px;
-    max-width: 155px;
+    height: 36px;
+    max-width: 170px;
     width: auto;
     object-fit: contain;
     display: block;
@@ -322,26 +349,35 @@ header[data-testid="stHeader"] {{
     color: {TEXTE_TITRE};
 }}
 
-.fr-region-summary__right {{
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+.fr-region-arrow {{
     flex-shrink: 0;
+    transition: transform 0.15s ease;
 }}
 
-.fr-region-chevron {{
-    font-size: 0.74rem;
-    font-weight: 700;
-    color: {BLEU_FRANCE};
+.fr-region-accordion[open] .fr-region-arrow {{
+    transform: rotate(180deg);
+}}
+
+.fr-region-summary__bottom {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid #F0F0F0;
+}}
+
+.fr-region-label {{
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: {TEXTE_COURANT};
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }}
 
-.fr-region-chevron::after {{
-    content: "Résumé ▾";
-}}
-
-.fr-region-accordion[open] .fr-region-chevron::after {{
-    content: "Fermer ▴";
+.fr-region-summary__bottom .fr-badge {{
+    flex-shrink: 0;
 }}
 
 .fr-region-body {{
@@ -424,6 +460,8 @@ header[data-testid="stHeader"] {{
     flex-direction: column;
     justify-content: space-between;
     min-height: 112px;
+    box-sizing: border-box;
+    min-width: 0;
 }}
 
 .fr-kpi-card__label {{
@@ -630,7 +668,7 @@ header[data-testid="stHeader"] {{
 }}
 </style>
 """
-    st.markdown(css, unsafe_allow_html=True)
+    st.markdown(_compacter_html(css), unsafe_allow_html=True)
 
 
 def afficher_entete_dsfr(
@@ -648,25 +686,25 @@ def afficher_entete_dsfr(
     )
     bloc_html = f"""
 <header class="fr-header">
-  <div class="fr-header__brand">
-    {bloc_marque_html(compact=False)}
-    <div class="fr-header__separator"></div>
-    <div>
-      <p class="fr-header__service-title">{titre_safe}</p>
-      {sous_titre_html}
-    </div>
-  </div>
-  <div class="fr-header__badges">
-    <span class="fr-pill">{periode_safe}</span>
-    <span class="fr-pill fr-pill--neutral">Analyse descriptive</span>
-  </div>
+<div class="fr-header__brand">
+{bloc_marque_html(compact=False)}
+<div class="fr-header__separator"></div>
+<div>
+<p class="fr-header__service-title">{titre_safe}</p>
+{sous_titre_html}
+</div>
+</div>
+<div class="fr-header__badges">
+<span class="fr-pill">{periode_safe}</span>
+<span class="fr-pill fr-pill--neutral">Analyse descriptive</span>
+</div>
 </header>
 <nav class="fr-breadcrumb" aria-label="Fil d'Ariane">
-  Accueil &rsaquo; Transition énergétique &rsaquo;
-  <strong>Observatoire régional du mix électrique</strong>
+Accueil &rsaquo; Transition énergétique &rsaquo;
+<strong>Observatoire régional du mix électrique</strong>
 </nav>
 """
-    st.markdown(bloc_html, unsafe_allow_html=True)
+    st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
 
 
 def afficher_bandeau_perimetre(
@@ -682,20 +720,20 @@ def afficher_bandeau_perimetre(
     nb_formate = f"{nb_lignes:,}".replace(",", " ")
     bandeau_html = f"""
 <div class="fr-perimeter-bar">
-  <div>
-    <strong>Périmètre actif :</strong> {regions_safe}
-    &nbsp;|&nbsp; Du <strong>{debut_safe}</strong> au <strong>{fin_safe}</strong>
-  </div>
-  <div class="fr-perimeter-bar__meta">
-    {nb_formate} relevés demi-horaires analysés
-  </div>
+<div>
+<strong>Périmètre actif :</strong> {regions_safe}
+&nbsp;|&nbsp; Du <strong>{debut_safe}</strong> au <strong>{fin_safe}</strong>
+</div>
+<div class="fr-perimeter-bar__meta">
+{nb_formate} relevés demi-horaires analysés
+</div>
 </div>
 """
-    st.markdown(bandeau_html, unsafe_allow_html=True)
+    st.markdown(_compacter_html(bandeau_html), unsafe_allow_html=True)
 
 
 def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
-    """Affiche des cartes-logos régionales cliquables avec résumé au clic."""
+    """Affiche des cartes-logos régionales cliquables en 2 niveaux."""
     cartes_html: list[str] = []
     for fiche in fiches:
         nom = fiche.get("nom", "")
@@ -737,11 +775,11 @@ def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
         cartes_html.append(
             '<details class="fr-region-accordion">'
             '<summary class="fr-region-summary">'
-            f"{entete_region}"
-            '<span class="fr-region-summary__right">'
+            f'<div class="fr-region-summary__top">{entete_region}{CHEVRON_SVG}</div>'
+            '<div class="fr-region-summary__bottom">'
+            f'<span class="fr-region-label">{nom_safe}</span>'
             f'<span class="fr-badge fr-badge-{variante}">{sens_safe}</span>'
-            '<span class="fr-region-chevron"></span>'
-            "</span>"
+            "</div>"
             "</summary>"
             '<div class="fr-region-body">'
             f'<p class="fr-region-body__title">{nom_safe}</p>'
@@ -753,7 +791,7 @@ def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
         )
 
     st.markdown(
-        f'<div class="fr-regions-grid">{"".join(cartes_html)}</div>',
+        _compacter_html(f'<div class="fr-regions-grid">{"".join(cartes_html)}</div>'),
         unsafe_allow_html=True,
     )
 
@@ -782,7 +820,7 @@ def afficher_kpis_dsfr(cartes: list[dict[str, str]]) -> None:
             "</div>"
         )
     st.markdown(
-        f'<div class="fr-kpi-grid">{"".join(tuiles)}</div>',
+        _compacter_html(f'<div class="fr-kpi-grid">{"".join(tuiles)}</div>'),
         unsafe_allow_html=True,
     )
 
@@ -790,41 +828,37 @@ def afficher_kpis_dsfr(cartes: list[dict[str, str]]) -> None:
 def afficher_callout_dsfr(titre: str, contenu_html: str) -> None:
     """Affiche un bloc de mise en avant officiel (.fr-callout)."""
     titre_safe = html.escape(titre)
-    st.markdown(
-        f"""
+    bloc_html = f"""
 <div class="fr-callout">
-  <p class="fr-callout__title">{titre_safe}</p>
-  <div class="fr-callout__body">{contenu_html}</div>
+<p class="fr-callout__title">{titre_safe}</p>
+<div class="fr-callout__body">{contenu_html}</div>
 </div>
-""",
-        unsafe_allow_html=True,
-    )
+"""
+    st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
 
 
 def afficher_pied_de_page_dsfr(date_max_str: str) -> None:
     """Affiche le pied de page institutionnel avec sources et licence."""
     date_safe = html.escape(date_max_str)
-    st.markdown(
-        f"""
+    footer_html = f"""
 <footer class="fr-footer">
-  <div>{bloc_marque_html(compact=True)}</div>
-  <div class="fr-footer__content">
-    <div>
-      <strong>Agence Régionale de l'Énergie et du Climat (AREC)</strong> —
-      Restitution exploratoire du mix électrique régional à partir des données
-      publiques RTE (éCO2mix régional consolidé et définitif) et INSEE
-      (Recensement de la population 2021).
-    </div>
-    <div class="fr-footer__links">
-      Licence Ouverte / Open Licence Etalab 2.0 &nbsp;|&nbsp;
-      Dernière date disponible dans les données : <strong>{date_safe}</strong>
-      &nbsp;|&nbsp; Périmètre strictement descriptif (sans modèle prédictif)
-    </div>
-  </div>
+<div>{bloc_marque_html(compact=True)}</div>
+<div class="fr-footer__content">
+<div>
+<strong>Agence Régionale de l'Énergie et du Climat (AREC)</strong> —
+Restitution exploratoire du mix électrique régional à partir des données
+publiques RTE (éCO2mix régional consolidé et définitif) et INSEE
+(Recensement de la population 2021).
+</div>
+<div class="fr-footer__links">
+Licence Ouverte / Open Licence Etalab 2.0 &nbsp;|&nbsp;
+Dernière date disponible dans les données : <strong>{date_safe}</strong>
+&nbsp;|&nbsp; Périmètre strictement descriptif (sans modèle prédictif)
+</div>
+</div>
 </footer>
-""",
-        unsafe_allow_html=True,
-    )
+"""
+    st.markdown(_compacter_html(footer_html), unsafe_allow_html=True)
 
 
 def configurer_altair_dsfr(

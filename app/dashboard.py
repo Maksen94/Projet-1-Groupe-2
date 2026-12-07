@@ -179,7 +179,10 @@ def construire_profil_horaire(df_sel: pd.DataFrame) -> pd.DataFrame:
 # --- En-tête institutionnel DSFR ---
 afficher_entete_dsfr(
     titre="Observatoire régional du mix électrique",
-    sous_titre="",
+    sous_titre=(
+        "Projet d'analyse descriptive de la consommation, des énergies "
+        "renouvelables et des échanges électriques régionaux (2021–2026)."
+    ),
     periode_label="Données officielles · 2021–2026",
 )
 
