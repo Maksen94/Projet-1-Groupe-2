@@ -15,6 +15,17 @@ RACINE = Path(__file__).resolve().parent.parent
 if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
+from app.dsfr_theme import (
+    ROUGE_MARIANNE,
+    TEXTE_TITRE,
+    afficher_bandeau_perimetre,
+    afficher_callout_dsfr,
+    afficher_entete_dsfr,
+    afficher_kpis_dsfr,
+    afficher_pied_de_page_dsfr,
+    configurer_altair_dsfr,
+    injecter_css_dsfr,
+)
 from src.indicators import (
     COLONNES_ENR,
     COLONNES_PRODUCTION,
@@ -43,9 +54,11 @@ REGIONS_PAR_DEFAUT = ["Île-de-France", "Auvergne-Rhône-Alpes", "Occitanie"]
 SOURCE_CHART = "Source : RTE (éCO2mix) & INSEE (RP 2021) — Licence Ouverte Etalab 2.0"
 
 st.set_page_config(
-    page_title="Mix électrique régional — AREC",
+    page_title="Observatoire du mix électrique régional — AREC",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
+injecter_css_dsfr()
 
 
 @st.cache_data
@@ -162,12 +175,14 @@ def construire_profil_horaire(df_sel: pd.DataFrame) -> pd.DataFrame:
     return profil
 
 
-# --- En-tête métier AREC ---
-st.title("Mix électrique régional : autonomie renouvelable et dépendance")
-st.markdown(
-    "**Commanditaire : Agence Régionale de l'Énergie et du Climat (AREC)** — "
-    "Pilotage descriptif de la couverture en énergies renouvelables locales, "
-    "des échanges inter-régionaux et de l'intensité de consommation par habitant."
+# --- En-tête institutionnel DSFR ---
+afficher_entete_dsfr(
+    titre="Observatoire régional du mix électrique",
+    sous_titre=(
+        "Agence Régionale de l'Énergie et du Climat (AREC) — "
+        "Autonomie renouvelable et dépendance inter-régionale"
+    ),
+    periode_label="Données officielles · 2021–2026",
 )
 
 if not CHEMIN_PARQUET.exists():
@@ -179,7 +194,10 @@ pop_df = charger_populations()
 date_max_reelle = df["Date"].max()
 
 # --- Barre latérale : filtres globaux (TB-02 & TB-08) ---
-st.sidebar.header("Filtres d'analyse")
+st.sidebar.markdown(
+    '<div class="fr-sidebar-title">Filtres d\'analyse</div>',
+    unsafe_allow_html=True,
+)
 
 regions_dispo = sorted(df["Région"].dropna().unique().tolist())
 regions_init = [r for r in REGIONS_PAR_DEFAUT if r in regions_dispo]
@@ -235,6 +253,15 @@ st.sidebar.download_button(
     file_name=f"eco2mix_selection_{debut:%Y%m%d}_{fin:%Y%m%d}.csv",
     mime="text/csv",
 )
+st.sidebar.markdown(
+    '<div class="fr-sidebar-note">'
+    "<strong>Référentiels mobilisés</strong><br>"
+    "• RTE : éCO2mix régional (pas 30 min)<br>"
+    "• INSEE : Populations légales RP 2021<br>"
+    "• Cadre : Licence Ouverte Etalab 2.0"
+    "</div>",
+    unsafe_allow_html=True,
+)
 
 # --- KPIs en tête via src/indicators.py et src/population.py (TB-01 & QC-03) ---
 conso_mwh = compute_total_consumption(selection)
@@ -254,207 +281,79 @@ conso_hab_an = (
     else 0.0
 )
 
-st.subheader(
-    f"Périmètre actif : {', '.join(regions_choisies)} "
-    f"({debut:%d/%m/%Y} → {fin:%d/%m/%Y})"
+afficher_bandeau_perimetre(
+    regions_choisies,
+    f"{debut:%d/%m/%Y}",
+    f"{fin:%d/%m/%Y}",
+    len(selection),
 )
 
-k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric(
-    "Consommation totale",
-    f"{formater(conso_twh)} TWh",
-    help="Énergie consommée cumulée (Puissance MW × 0,5 h).",
-)
-k2.metric(
-    "Couverture EnR locale",
-    f"{formater(taux_enr, 1)} %",
-    help="Part de la consommation couverte par l'éolien, le solaire, "
-    "l'hydraulique et les bioénergies.",
-)
-k3.metric(
-    "Solde des échanges",
-    f"{formater(solde_twh)} TWh",
-    delta=sens_solde,
-    delta_color="inverse",
-    help="Positif (> 0) : importateur net. Négatif (< 0) : exportateur net.",
-)
-k4.metric(
-    "Pointe maximale",
-    f"{formater(float(pointe['puissance_max_mw']), 0)} MW",
-    delta=f"{pointe['region']} ({str(pointe['date_heure'])[:10]})",
-    delta_color="off",
-    help="Puissance maximale appelée sur un pas demi-heure.",
-)
-k5.metric(
-    "Intensité / habitant",
-    f"{formater(conso_hab_an)} MWh/hab",
-    delta="annualisé / an",
-    delta_color="off",
-    help="Consommation annualisée (MWh/hab/an) rapportée à la population INSEE 2021.",
+afficher_kpis_dsfr(
+    [
+        {
+            "label": "Consommation totale",
+            "valeur": f"{formater(conso_twh)} TWh",
+            "badge": "Cumul 0,5 h",
+            "variante": "info",
+            "aide": "Énergie consommée cumulée (Puissance MW × 0,5 h).",
+        },
+        {
+            "label": "Couverture EnR locale",
+            "valeur": f"{formater(taux_enr, 1)} %",
+            "badge": "Éolien · Solaire · Hydro · Bio",
+            "variante": "info",
+            "aide": (
+                "Part de la consommation couverte par l'éolien, le solaire, "
+                "l'hydraulique et les bioénergies."
+            ),
+        },
+        {
+            "label": "Solde des échanges",
+            "valeur": f"{formater(solde_twh)} TWh",
+            "badge": sens_solde,
+            "variante": "warning" if solde_twh > 0 else "success",
+            "aide": "Positif (> 0) : importateur net. Négatif (< 0) : exportateur net.",
+        },
+        {
+            "label": "Pointe maximale",
+            "valeur": f"{formater(float(pointe['puissance_max_mw']), 0)} MW",
+            "badge": f"{pointe['region']} ({str(pointe['date_heure'])[:10]})",
+            "variante": "info",
+            "aide": "Puissance maximale appelée sur un pas demi-heure.",
+        },
+        {
+            "label": "Intensité / habitant",
+            "valeur": f"{formater(conso_hab_an)} MWh/hab",
+            "badge": "Annualisé / an",
+            "variante": "info",
+            "aide": (
+                "Consommation annualisée (MWh/hab/an) rapportée à la "
+                "population INSEE 2021."
+            ),
+        },
+    ]
 )
 
-st.divider()
+onglet_enr, onglet_mix, onglet_profil, onglet_details = st.tabs(
+    [
+        "1. Couverture renouvelable",
+        "2. Comparaison & Mix",
+        "3. Dépendance horaire (Hiver / Été)",
+        "4. Données détaillées & Limites",
+    ]
+)
 
 # --- Vue 1 : Évolution temporelle mensuelle (TB-03 & TB-04) ---
-st.markdown("### 1. Évolution temporelle de la couverture renouvelable")
-chart_mensuel = (
-    alt.Chart(mensuel_df)
-    .mark_line(point=True, strokeWidth=2.5)
-    .encode(
-        x=alt.X("Mois:T", title="Mois"),
-        y=alt.Y(
-            "Taux couverture EnR (%):Q",
-            title="Taux de couverture EnR (%)",
-            scale=alt.Scale(zero=True),
-        ),
-        color=alt.Color(
-            "Région:N",
-            scale=alt.Scale(scheme="viridis"),
-            legend=alt.Legend(orient="bottom", title="Région"),
-        ),
-        strokeDash=alt.StrokeDash(
-            "Région:N",
-            legend=alt.Legend(orient="bottom", title="Région"),
-        ),
-        tooltip=[
-            alt.Tooltip("Mois:T", title="Mois", format="%Y-%m"),
-            alt.Tooltip("Région:N", title="Région"),
-            alt.Tooltip(
+with onglet_enr:
+    chart_mensuel = (
+        alt.Chart(mensuel_df)
+        .mark_line(point=True, strokeWidth=2.5)
+        .encode(
+            x=alt.X("Mois:T", title="Mois"),
+            y=alt.Y(
                 "Taux couverture EnR (%):Q",
-                title="Couverture EnR (%)",
-                format=".1f",
-            ),
-            alt.Tooltip("Conso (MWh):Q", title="Conso (MWh)", format=",.0f"),
-            alt.Tooltip(
-                "Prod EnR (MWh):Q", title="Prod EnR (MWh)", format=",.0f"
-            ),
-        ],
-    )
-    .properties(
-        height=360,
-        title=alt.Title(
-            "Forte saisonnalité et écart durable de couverture EnR",
-            subtitle=SOURCE_CHART,
-        ),
-    )
-)
-st.altair_chart(chart_mensuel, width="stretch")
-
-# --- Vue 2 : Comparaison inter-régionale (TB-03 & TB-04) ---
-st.markdown("### 2. Comparaison inter-régionale : intensité par habitant et mix")
-col_g, col_d = st.columns(2)
-
-with col_g:
-    chart_hab = (
-        alt.Chart(recap_df)
-        .mark_bar()
-        .encode(
-            x=alt.X(
-                "Conso (MWh/hab/an):Q",
-                title="Consommation annualisée (MWh/hab/an)",
+                title="Taux de couverture EnR (%)",
                 scale=alt.Scale(zero=True),
-            ),
-            y=alt.Y(
-                "Région:N",
-                sort="-x",
-                title=None,
-                axis=alt.Axis(labelLimit=180),
-            ),
-            color=alt.Color(
-                "Région:N",
-                scale=alt.Scale(scheme="viridis"),
-                legend=None,
-            ),
-            tooltip=[
-                alt.Tooltip("Région:N", title="Région"),
-                alt.Tooltip(
-                    "Conso (MWh/hab/an):Q",
-                    title="MWh / hab / an",
-                    format=".2f",
-                ),
-                alt.Tooltip(
-                    "Population INSEE:Q", title="Population", format=",.0f"
-                ),
-            ],
-        )
-        .properties(
-            height=340,
-            title=alt.Title(
-                "Intensité par habitant plus élevée hors Île-de-France",
-                subtitle=SOURCE_CHART,
-            ),
-        )
-    )
-    st.altair_chart(chart_hab, width="stretch")
-
-with col_d:
-    filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
-    mix_long = recap_df.melt(
-        id_vars=["Région"],
-        value_vars=filieres_twh,
-        var_name="Filière",
-        value_name="Production (TWh)",
-    )
-    mix_long["Filière"] = mix_long["Filière"].str.replace(" (TWh)", "", regex=False)
-
-    chart_mix = (
-        alt.Chart(mix_long)
-        .mark_bar()
-        .encode(
-            x=alt.X(
-                "Région:N",
-                title=None,
-                axis=alt.Axis(labelAngle=-15, labelLimit=180),
-            ),
-            y=alt.Y(
-                "Production (TWh):Q",
-                title="Production cumulée (TWh)",
-                scale=alt.Scale(zero=True),
-            ),
-            color=alt.Color(
-                "Filière:N",
-                scale=alt.Scale(scheme="viridis"),
-                legend=alt.Legend(orient="bottom", columns=3, title="Filière"),
-            ),
-            tooltip=[
-                alt.Tooltip("Région:N", title="Région"),
-                alt.Tooltip("Filière:N", title="Filière"),
-                alt.Tooltip(
-                    "Production (TWh):Q", title="Production (TWh)", format=".2f"
-                ),
-            ],
-        )
-        .properties(
-            height=340,
-            title=alt.Title(
-                "Déficit local en IDF face au pilier nucléaire/hydro",
-                subtitle=SOURCE_CHART,
-            ),
-        )
-    )
-    st.altair_chart(chart_mix, width="stretch")
-
-# --- Vue 3 : Profil horaire de dépendance Hiver vs Été (TB-03 & TB-04) ---
-st.markdown("### 3. Profil horaire de dépendance inter-régionale (0h–23h)")
-profil_df = construire_profil_horaire(selection)
-if profil_df.empty:
-    st.info(
-        "La période filtrée ne couvre ni les mois d'hiver (Déc–Fév) ni les mois "
-        "d'été (Juin–Août) pour tracer le profil horaire saisonnier."
-    )
-else:
-    courbes = (
-        alt.Chart(profil_df)
-        .mark_line(strokeWidth=2.5)
-        .encode(
-            x=alt.X(
-                "Heure_num:Q",
-                title="Heure de la journée (h)",
-                scale=alt.Scale(domain=[0, 23.5]),
-            ),
-            y=alt.Y(
-                "Solde moyen (MW):Q",
-                title="Solde moyen (MW) — >0 Import / <0 Export",
             ),
             color=alt.Color(
                 "Région:N",
@@ -462,68 +361,249 @@ else:
                 legend=alt.Legend(orient="bottom", title="Région"),
             ),
             strokeDash=alt.StrokeDash(
-                "Saison:N",
-                legend=alt.Legend(orient="bottom", title="Saison"),
+                "Région:N",
+                legend=alt.Legend(orient="bottom", title="Région"),
             ),
             tooltip=[
-                alt.Tooltip("Heure:N", title="Heure"),
+                alt.Tooltip("Mois:T", title="Mois", format="%Y-%m"),
                 alt.Tooltip("Région:N", title="Région"),
-                alt.Tooltip("Saison:N", title="Saison"),
                 alt.Tooltip(
-                    "Solde moyen (MW):Q",
-                    title="Solde moyen (MW)",
-                    format=",.0f",
+                    "Taux couverture EnR (%):Q",
+                    title="Couverture EnR (%)",
+                    format=".1f",
+                ),
+                alt.Tooltip("Conso (MWh):Q", title="Conso (MWh)", format=",.0f"),
+                alt.Tooltip(
+                    "Prod EnR (MWh):Q", title="Prod EnR (MWh)", format=",.0f"
                 ),
             ],
         )
+        .properties(
+            height=380,
+            title=alt.Title(
+                "Forte saisonnalité et écart durable de couverture EnR",
+                subtitle=SOURCE_CHART,
+            ),
+        )
     )
-    ligne_zero = (
-        alt.Chart(profil_df)
-        .mark_rule(color="black", strokeDash=[4, 4])
-        .encode(y=alt.datum(0))
-    )
-    chart_profil = (courbes + ligne_zero).properties(
-        height=380,
-        title=alt.Title(
-            "Pointe de dépendance hivernale à 19h en Île-de-France",
-            subtitle=SOURCE_CHART,
+    st.altair_chart(configurer_altair_dsfr(chart_mensuel), width="stretch")
+    afficher_callout_dsfr(
+        "Lecture métier — Couverture renouvelable",
+        (
+            "Le taux de couverture EnR rapporte la production locale "
+            "(éolien, solaire, hydraulique, bioénergies) à la consommation "
+            "régionale en énergie (<strong>MWh = MW × 0,5 h</strong>). "
+            "Les creux hivernaux traduisent l'effet combiné de la hausse "
+            "de demande (chauffage) et du recul saisonnier du solaire."
         ),
     )
-    st.altair_chart(chart_profil, width="stretch")
 
-# --- Vue Détail par région et filière (TB-07) ---
-with st.expander("Tableau détaillé par région et filière", expanded=False):
+# --- Vue 2 : Comparaison inter-régionale (TB-03 & TB-04) ---
+with onglet_mix:
+    col_g, col_d = st.columns(2)
+
+    with col_g:
+        chart_hab = (
+            alt.Chart(recap_df)
+            .mark_bar()
+            .encode(
+                x=alt.X(
+                    "Conso (MWh/hab/an):Q",
+                    title="Consommation annualisée (MWh/hab/an)",
+                    scale=alt.Scale(zero=True),
+                ),
+                y=alt.Y(
+                    "Région:N",
+                    sort="-x",
+                    title=None,
+                    axis=alt.Axis(labelLimit=180),
+                ),
+                color=alt.Color(
+                    "Région:N",
+                    scale=alt.Scale(scheme="viridis"),
+                    legend=None,
+                ),
+                tooltip=[
+                    alt.Tooltip("Région:N", title="Région"),
+                    alt.Tooltip(
+                        "Conso (MWh/hab/an):Q",
+                        title="MWh / hab / an",
+                        format=".2f",
+                    ),
+                    alt.Tooltip(
+                        "Population INSEE:Q", title="Population", format=",.0f"
+                    ),
+                ],
+            )
+            .properties(
+                height=360,
+                title=alt.Title(
+                    "Intensité par habitant plus élevée hors Île-de-France",
+                    subtitle=SOURCE_CHART,
+                ),
+            )
+        )
+        st.altair_chart(configurer_altair_dsfr(chart_hab), width="stretch")
+
+    with col_d:
+        filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
+        mix_long = recap_df.melt(
+            id_vars=["Région"],
+            value_vars=filieres_twh,
+            var_name="Filière",
+            value_name="Production (TWh)",
+        )
+        mix_long["Filière"] = mix_long["Filière"].str.replace(
+            " (TWh)", "", regex=False
+        )
+
+        chart_mix = (
+            alt.Chart(mix_long)
+            .mark_bar()
+            .encode(
+                x=alt.X(
+                    "Région:N",
+                    title=None,
+                    axis=alt.Axis(labelAngle=-15, labelLimit=180),
+                ),
+                y=alt.Y(
+                    "Production (TWh):Q",
+                    title="Production cumulée (TWh)",
+                    scale=alt.Scale(zero=True),
+                ),
+                color=alt.Color(
+                    "Filière:N",
+                    scale=alt.Scale(scheme="viridis"),
+                    legend=alt.Legend(orient="bottom", columns=3, title="Filière"),
+                ),
+                tooltip=[
+                    alt.Tooltip("Région:N", title="Région"),
+                    alt.Tooltip("Filière:N", title="Filière"),
+                    alt.Tooltip(
+                        "Production (TWh):Q",
+                        title="Production (TWh)",
+                        format=".2f",
+                    ),
+                ],
+            )
+            .properties(
+                height=360,
+                title=alt.Title(
+                    "Déficit local en IDF face au pilier nucléaire/hydro",
+                    subtitle=SOURCE_CHART,
+                ),
+            )
+        )
+        st.altair_chart(configurer_altair_dsfr(chart_mix), width="stretch")
+
+# --- Vue 3 : Profil horaire de dépendance Hiver vs Été (TB-03 & TB-04) ---
+with onglet_profil:
+    profil_df = construire_profil_horaire(selection)
+    if profil_df.empty:
+        st.info(
+            "La période filtrée ne couvre ni les mois d'hiver (Déc–Fév) ni les mois "
+            "d'été (Juin–Août) pour tracer le profil horaire saisonnier."
+        )
+    else:
+        courbes = (
+            alt.Chart(profil_df)
+            .mark_line(strokeWidth=2.5)
+            .encode(
+                x=alt.X(
+                    "Heure_num:Q",
+                    title="Heure de la journée (h)",
+                    scale=alt.Scale(domain=[0, 23.5]),
+                ),
+                y=alt.Y(
+                    "Solde moyen (MW):Q",
+                    title="Solde moyen (MW) — >0 Import / <0 Export",
+                ),
+                color=alt.Color(
+                    "Région:N",
+                    scale=alt.Scale(scheme="viridis"),
+                    legend=alt.Legend(orient="bottom", title="Région"),
+                ),
+                strokeDash=alt.StrokeDash(
+                    "Saison:N",
+                    legend=alt.Legend(orient="bottom", title="Saison"),
+                ),
+                tooltip=[
+                    alt.Tooltip("Heure:N", title="Heure"),
+                    alt.Tooltip("Région:N", title="Région"),
+                    alt.Tooltip("Saison:N", title="Saison"),
+                    alt.Tooltip(
+                        "Solde moyen (MW):Q",
+                        title="Solde moyen (MW)",
+                        format=",.0f",
+                    ),
+                ],
+            )
+        )
+        ligne_zero = (
+            alt.Chart(profil_df)
+            .mark_rule(color=TEXTE_TITRE, strokeDash=[4, 4])
+            .encode(y=alt.datum(0))
+        )
+        ligne_pointe_19h = (
+            alt.Chart(profil_df)
+            .mark_rule(color=ROUGE_MARIANNE, strokeDash=[3, 3], strokeWidth=1.5)
+            .encode(x=alt.datum(19))
+        )
+        chart_profil = (courbes + ligne_zero + ligne_pointe_19h).properties(
+            height=400,
+            title=alt.Title(
+                "Pointe de dépendance hivernale à 19h en Île-de-France",
+                subtitle=SOURCE_CHART,
+            ),
+        )
+        st.altair_chart(configurer_altair_dsfr(chart_profil), width="stretch")
+        afficher_callout_dsfr(
+            "Lecture métier — Pointe hivernale à 19h",
+            (
+                "Un solde positif indique un recours net aux importations "
+                "d'électricité depuis les régions voisines ; un solde négatif "
+                "traduit une position exportatrice nette. Le repère vertical "
+                "rouge à <strong>19h00</strong> met en évidence le pic de "
+                "tension hivernal."
+            ),
+        )
+
+# --- Vue 4 : Tableau détaillé & Limites méthodologiques (TB-05 & TB-07) ---
+with onglet_details:
+    st.markdown("#### Tableau récapitulatif par région et filière")
     st.dataframe(recap_df, width="stretch", hide_index=True)
 
-# --- Encart Limites & Précautions méthodologiques (TB-05) ---
-with st.expander(
-    "Limites des données et précautions méthodologiques", expanded=True
-):
-    st.info(
-        "- **Statut de consolidation :** Les données 2021–2024 sont "
-        "`Données définitives` alors que 2025–2026 restent `Données consolidées` "
-        "(susceptibles d'ajustements mineurs par RTE).\n"
-        "- **Anomalie ponctuelle documentée :** En Île-de-France, le créneau "
-        "consolidé du **23/08/2026 à 18h00** présente une valeur aberrante "
-        "(`Consommation = 0 MW`, `Ech. physiques = -6 722 MW`), expliquant un "
-        "taux d'importation net réel de **99,998 %** sur la période.\n"
-        "- **Référentiel démographique INSEE :** Les populations municipales "
-        "légales du recensement **2021** sont appliquées uniformément à toute la "
-        "période 2021–2026.\n"
-        "- **Filières structurellement absentes :** L'absence de réacteurs "
-        "nucléaires en Île-de-France génère des `NaN` légitimes sur les taux de "
-        "charge (non assimilés à des pannes).\n"
-        "- **Facteur de confusion météorologique :** La corrélation négative "
-        "entre production solaire et consommation s'explique par la "
-        "thermosensibilité hivernale (~2 400 MW/°C en France), sans lien causal "
-        "direct.\n"
-        "- **Périmètre strictement descriptif :** Aucun modèle prédictif ni "
-        "d'apprentissage automatique n'est utilisé."
+    limites_html = (
+        "<ul>"
+        "<li><strong>Statut de consolidation :</strong> Les données 2021–2024 "
+        "sont <code>Données définitives</code> alors que 2025–2026 restent "
+        "<code>Données consolidées</code> (susceptibles d'ajustements mineurs "
+        "par RTE).</li>"
+        "<li><strong>Anomalie ponctuelle documentée :</strong> En "
+        "Île-de-France, le créneau consolidé du <strong>23/08/2026 à "
+        "18h00</strong> présente une valeur aberrante "
+        "(<code>Consommation = 0 MW</code>, "
+        "<code>Ech. physiques = -6 722 MW</code>), expliquant un taux "
+        "d'importation net réel de <strong>99,998 %</strong> sur la "
+        "période.</li>"
+        "<li><strong>Référentiel démographique INSEE :</strong> Les "
+        "populations municipales légales du recensement <strong>2021</strong> "
+        "sont appliquées uniformément à toute la période 2021–2026.</li>"
+        "<li><strong>Filières structurellement absentes :</strong> L'absence "
+        "de réacteurs nucléaires en Île-de-France génère des <code>NaN</code> "
+        "légitimes sur les taux de charge (non assimilés à des pannes).</li>"
+        "<li><strong>Facteur de confusion météorologique :</strong> La "
+        "corrélation négative entre production solaire et consommation "
+        "s'explique par la thermosensibilité hivernale (~2 400 MW/°C en "
+        "France), sans lien causal direct.</li>"
+        "<li><strong>Périmètre strictement descriptif :</strong> Aucun "
+        "modèle prédictif ni d'apprentissage automatique n'est utilisé.</li>"
+        "</ul>"
+    )
+    afficher_callout_dsfr(
+        "Limites des données et précautions méthodologiques",
+        limites_html,
     )
 
-# --- Pied de page réglementaire (TB-04 & Section 13) ---
-st.caption(
-    f"Producteurs : RTE (éCO2mix régional consolidé et définitif) & INSEE "
-    f"(Recensement de la population 2021) | Licence Ouverte Etalab 2.0 | "
-    f"Dernière date disponible dans les données : {date_max_reelle:%d/%m/%Y}."
-)
+# --- Pied de page réglementaire DSFR (TB-04 & Section 13) ---
+afficher_pied_de_page_dsfr(f"{date_max_reelle:%d/%m/%Y}")
