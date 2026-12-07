@@ -271,7 +271,7 @@ conso_twh = conso_mwh / 1_000_000
 taux_enr = compute_enr_share(selection, sur_consommation=True)
 echanges = compute_trade_balance(selection)
 solde_twh = echanges["solde_mwh"] / 1_000_000
-sens_solde = "Importateur net" if solde_twh > 0 else "Exportateur net"
+sens_solde = "↙ Importateur" if solde_twh > 0 else "↗ Exportateur"
 pointe = compute_peak_power(selection)
 
 pop_totale = float(
@@ -349,7 +349,7 @@ for reg in regions_choisies:
             "taux_enr": f"{formater(float(ligne['Taux EnR (%)']), 1)} %",
             "solde": f"{formater(solde_reg)} TWh",
             "sens_solde": (
-                "Importateur net" if solde_reg > 0 else "Exportateur net"
+                "↙ Importateur" if solde_reg > 0 else "↗ Exportateur"
             ),
             "variante_solde": "warning" if solde_reg > 0 else "success",
             "pointe": f"{formater(float(ligne['Pointe max (MW)']), 0)} MW",

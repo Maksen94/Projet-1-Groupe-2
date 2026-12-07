@@ -126,6 +126,21 @@ html, body, [class*="css"], .stApp {{
     color: {TEXTE_TITRE};
 }}
 
+:root {{
+    interpolate-size: allow-keywords;
+}}
+
+@keyframes derouler-doux {{
+    from {{
+        opacity: 0;
+        transform: translateY(-8px);
+    }}
+    to {{
+        opacity: 1;
+        transform: translateY(0);
+    }}
+}}
+
 [data-testid="stDecoration"] {{
     display: none;
 }}
@@ -308,6 +323,25 @@ header[data-testid="stHeader"] {{
     box-sizing: border-box;
     min-width: 0;
     overflow: hidden;
+    transition: box-shadow 0.22s ease, border-color 0.2s ease;
+}}
+
+.fr-region-accordion:hover {{
+    box-shadow: 0 4px 14px rgba(0, 0, 145, 0.08);
+}}
+
+.fr-region-accordion::details-content {{
+    transition: block-size 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.25s ease,
+        content-visibility 0.3s allow-discrete;
+    block-size: 0;
+    opacity: 0;
+    overflow: hidden;
+}}
+
+.fr-region-accordion[open]::details-content {{
+    block-size: auto;
+    opacity: 1;
 }}
 
 .fr-region-summary {{
@@ -370,7 +404,7 @@ header[data-testid="stHeader"] {{
 
 .fr-region-arrow {{
     flex-shrink: 0;
-    transition: transform 0.15s ease;
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 
 .fr-region-accordion[open] .fr-region-arrow {{
@@ -403,6 +437,10 @@ header[data-testid="stHeader"] {{
     border-top: 1px solid #EEEEEE;
     padding: 0.85rem 1rem;
     background-color: #FFFFFF;
+}}
+
+.fr-region-accordion[open] .fr-region-body {{
+    animation: derouler-doux 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 
 .fr-region-body__title {{
@@ -481,6 +519,12 @@ header[data-testid="stHeader"] {{
     min-height: 112px;
     box-sizing: border-box;
     min-width: 0;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}}
+
+.fr-kpi-card:hover {{
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 145, 0.08);
 }}
 
 .fr-kpi-card__label {{
@@ -522,13 +566,15 @@ header[data-testid="stHeader"] {{
 }}
 
 .fr-badge-success {{
-    background-color: #B8FEC9;
-    color: #18753C;
+    background-color: #D6FBE4;
+    color: #125B2E;
+    border: 1px solid #18753C;
 }}
 
 .fr-badge-warning {{
-    background-color: #FFE9E6;
-    color: #B34000;
+    background-color: #FFE5E0;
+    color: #A61B00;
+    border: 1px solid #C9191E;
 }}
 
 /* Onglets Streamlit -> style DSFR */
@@ -675,6 +721,21 @@ header[data-testid="stHeader"] {{
     background-color: #FFFFFF;
     border-bottom: 1px solid {BORDURE_GRISE};
     border-left: 3px solid transparent;
+    transition: border-color 0.2s ease;
+}}
+
+.fr-faq-item::details-content {{
+    transition: block-size 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease,
+        content-visibility 0.28s allow-discrete;
+    block-size: 0;
+    opacity: 0;
+    overflow: hidden;
+}}
+
+.fr-faq-item[open]::details-content {{
+    block-size: auto;
+    opacity: 1;
 }}
 
 .fr-faq-item[open] {{
@@ -711,6 +772,10 @@ header[data-testid="stHeader"] {{
     font-size: 0.88rem;
     color: {TEXTE_COURANT};
     line-height: 1.5;
+}}
+
+.fr-faq-item[open] .fr-faq-answer {{
+    animation: derouler-doux 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 
 /* Pied de page officiel DSFR */

@@ -1,18 +1,19 @@
-"""Carte de France interactive et animée (hors-ligne) des flux électriques."""
+"""Carte de France interactive des 13 régions et flux animés (hors-ligne)."""
 
+from functools import lru_cache
 import html
 import json
 import math
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
 from src.indicators import COLONNES_ENR, COLONNES_PRODUCTION
 
-LON_MIN = -5.4
-LAT_MIN = 41.2
-COS_LAT = math.cos(math.radians(46.5))
-ECHELLE = 46.2
+CHEMIN_REGIONS_SVG = (
+    Path(__file__).resolve().parent / "assets" / "regions_france.json"
+)
 
 COULEURS_FILIERES: dict[str, str] = {
     "Hydraulique": "#18753C",
@@ -31,91 +32,23 @@ LIBELLES_FILIERES: dict[str, str] = {
     "Thermique": "Thermique (gaz, fossile)",
 }
 
-CONTOUR_HEXAGONE: list[tuple[float, float]] = [
-    (2.55, 51.09),
-    (1.85, 50.95),
-    (1.55, 50.55),
-    (1.38, 50.05),
-    (0.10, 49.49),
-    (-1.20, 49.40),
-    (-1.95, 49.68),
-    (-1.60, 48.65),
-    (-2.90, 48.85),
-    (-4.78, 48.40),
-    (-4.45, 47.80),
-    (-2.85, 47.48),
-    (-2.15, 46.90),
-    (-1.20, 46.15),
-    (-1.15, 45.55),
-    (-1.25, 44.50),
-    (-1.78, 43.38),
-    (-0.60, 42.90),
-    (0.85, 42.70),
-    (2.10, 42.40),
-    (3.15, 42.45),
-    (3.05, 43.25),
-    (3.95, 43.55),
-    (4.85, 43.35),
-    (5.40, 43.28),
-    (6.45, 43.15),
-    (7.50, 43.78),
-    (7.65, 44.35),
-    (6.75, 45.10),
-    (7.05, 45.85),
-    (6.15, 46.25),
-    (6.10, 46.85),
-    (7.15, 47.45),
-    (7.55, 47.60),
-    (7.75, 48.55),
-    (8.22, 48.97),
-    (7.55, 49.05),
-    (6.35, 49.45),
-    (5.50, 49.55),
-    (4.80, 50.15),
-    (4.15, 50.00),
-    (3.60, 50.35),
-    (3.15, 50.75),
-    (2.55, 51.09),
-]
 
-CONTOUR_CORSE: list[tuple[float, float]] = [
-    (9.35, 43.00),
-    (9.55, 42.30),
-    (9.35, 41.55),
-    (9.10, 41.38),
-    (8.75, 41.70),
-    (8.60, 42.25),
-    (8.95, 42.70),
-    (9.35, 43.00),
-]
-
-CENTROIDES_REGIONS: dict[str, tuple[float, float]] = {
-    "Île-de-France": (2.45, 48.75),
-    "Auvergne-Rhône-Alpes": (4.55, 45.55),
-    "Occitanie": (2.35, 43.75),
-    "Hauts-de-France": (2.75, 49.95),
-    "Normandie": (0.15, 49.05),
-    "Bretagne": (-2.85, 48.15),
-    "Pays de la Loire": (-0.85, 47.45),
-    "Centre-Val de Loire": (1.65, 47.45),
-    "Grand Est": (5.65, 48.70),
-    "Bourgogne-Franche-Comté": (4.85, 47.20),
-    "Nouvelle-Aquitaine": (-0.15, 45.40),
-    "Provence-Alpes-Côte d'Azur": (5.95, 43.95),
-}
-NOEUD_RESEAU: tuple[float, float] = (1.65, 46.60)
+@lru_cache(maxsize=1)
+def _charger_regions_svg() -> dict[str, dict[str, object]]:
+    """Charge les tracés SVG et centroïdes des 13 régions métropolitaines."""
+    return json.loads(CHEMIN_REGIONS_SVG.read_text(encoding="utf-8"))
 
 
-def _projeter(lon: float, lat: float) -> tuple[float, float]:
-    """Convertit des coordonnées (lon, lat) en pixels SVG (560x540)."""
-    x = 36.0 + ((lon - LON_MIN) * COS_LAT) * ECHELLE
-    y = 504.0 - (lat - LAT_MIN) * ECHELLE
-    return round(x, 1), round(y, 1)
-
-
-def _contour_svg(points: list[tuple[float, float]]) -> str:
-    """Construit l'attribut points d'un polygone SVG."""
-    return " ".join(f"{x},{y}" for x, y in (_projeter(lon, lat) for lon, lat in points))
+def _centre_region(
+    regions_svg: dict[str, dict[str, object]],
+    nom: str,
+) -> tuple[float, float]:
+    """Retourne les coordonnées projetées (x, y) du centroïde d'une région."""
+    info = regions_svg.get(nom)
+    if not info:
+        return 280.0, 270.0
+    centre = info["centre"]  # type: ignore[index]
+    return float(centre[0]), float(centre[1])
 
 
 def _chemin_courbe(
@@ -143,94 +76,42 @@ def _chemin_courbe(
 
 def _construire_flux(
     donnees_regions: list[dict[str, object]],
+    regions_svg: dict[str, dict[str, object]],
 ) -> list[dict[str, object]]:
-    """Détermine les flux directionnels animés entre régions et réseau."""
+    """Relie les régions exportatrices sélectionnées aux importatrices."""
     exportatrices = [r for r in donnees_regions if float(r["solde"]) < 0]  # type: ignore[arg-type]
     importatrices = [r for r in donnees_regions if float(r["solde"]) > 0]  # type: ignore[arg-type]
 
+    if not exportatrices or not importatrices:
+        return []
+
+    total_imp = sum(float(r["solde"]) for r in importatrices) or 1.0  # type: ignore[arg-type]
     flux: list[dict[str, object]] = []
     paires_creees = 0
 
-    if exportatrices and importatrices:
-        total_imp = sum(float(r["solde"]) for r in importatrices) or 1.0  # type: ignore[arg-type]
-        total_exp = sum(abs(float(r["solde"])) for r in exportatrices)  # type: ignore[arg-type]
-
-        for exp in exportatrices:
-            nom_exp = str(exp["nom"])
-            pos_exp = CENTROIDES_REGIONS.get(nom_exp, NOEUD_RESEAU)
-            cap_exp = abs(float(exp["solde"]))  # type: ignore[arg-type]
-            for idx, imp in enumerate(importatrices):
-                nom_imp = str(imp["nom"])
-                pos_imp = CENTROIDES_REGIONS.get(nom_imp, NOEUD_RESEAU)
-                part = float(imp["solde"]) / total_imp  # type: ignore[arg-type]
-                volume = round(min(cap_exp, total_imp) * part, 1)
-                courbure = 26.0 if idx % 2 == 0 else -26.0
-                flux.append(
-                    {
-                        "id": f"flux-{paires_creees}",
-                        "src": pos_exp,
-                        "dst": pos_imp,
-                        "src_nom": nom_exp,
-                        "dst_nom": nom_imp,
-                        "courbure": courbure,
-                        "volume": max(volume, 5.0),
-                        "principal": volume >= 50.0,
-                    }
-                )
-                paires_creees += 1
-
-        if total_imp > total_exp + 10.0:
-            cible = max(importatrices, key=lambda r: float(r["solde"]))  # type: ignore[arg-type]
-            nom_cible = str(cible["nom"])
-            pos_cible = CENTROIDES_REGIONS.get(nom_cible, NOEUD_RESEAU)
-            reste = round(total_imp - total_exp, 1)
+    for exp in exportatrices:
+        nom_exp = str(exp["nom"])
+        pos_exp = _centre_region(regions_svg, nom_exp)
+        cap_exp = abs(float(exp["solde"]))  # type: ignore[arg-type]
+        for idx, imp in enumerate(importatrices):
+            nom_imp = str(imp["nom"])
+            pos_imp = _centre_region(regions_svg, nom_imp)
+            part = float(imp["solde"]) / total_imp  # type: ignore[arg-type]
+            volume = round(min(cap_exp, total_imp) * part, 1)
+            courbure = 26.0 if idx % 2 == 0 else -26.0
             flux.append(
                 {
                     "id": f"flux-{paires_creees}",
-                    "src": NOEUD_RESEAU,
-                    "dst": pos_cible,
-                    "src_nom": "Réseau national",
-                    "dst_nom": nom_cible,
-                    "courbure": -22.0,
-                    "volume": reste,
-                    "principal": False,
-                    "reseau": True,
-                }
-            )
-            paires_creees += 1
-    else:
-        for idx, reg in enumerate(donnees_regions):
-            solde = float(reg["solde"])  # type: ignore[arg-type]
-            if solde == 0:
-                continue
-            nom_reg = str(reg["nom"])
-            pos_reg = CENTROIDES_REGIONS.get(nom_reg, NOEUD_RESEAU)
-            est_export = solde < 0
-            src_geo = pos_reg if est_export else NOEUD_RESEAU
-            dst_geo = NOEUD_RESEAU if est_export else pos_reg
-            courbure = 24.0 if idx % 2 == 0 else -24.0
-            flux.append(
-                {
-                    "id": f"flux-{paires_creees}",
-                    "src": src_geo,
-                    "dst": dst_geo,
-                    "src_nom": nom_reg if est_export else "Réseau national",
-                    "dst_nom": "Réseau national" if est_export else nom_reg,
-                    "courbure": courbure,
-                    "volume": max(abs(solde), 5.0),
-                    "principal": True,
-                    "reseau": True,
+                    "src_nom": nom_exp,
+                    "dst_nom": nom_imp,
+                    "path": _chemin_courbe(pos_exp, pos_imp, courbure),
+                    "volume": max(volume, 5.0),
+                    "principal": volume >= 50.0,
                 }
             )
             paires_creees += 1
 
-    flux_final: list[dict[str, object]] = []
-    for item in flux:
-        src_px = _projeter(*item["src"])  # type: ignore[misc]
-        dst_px = _projeter(*item["dst"])  # type: ignore[misc]
-        item["path"] = _chemin_courbe(src_px, dst_px, float(item["courbure"]))
-        flux_final.append(item)
-    return flux_final
+    return flux
 
 
 def _formater_fr(nombre: float, decimales: int = 1) -> str:
@@ -261,7 +142,7 @@ def _extraire_filieres_region(
                 "twh_str": f"{_formater_fr(val_twh, 2)} TWh",
                 "pct": pct,
                 "pct_str": f"{_formater_fr(pct, 1)} %",
-                "est_enr": nom_brut in enr_noms,
+                "est_enr": nom_fil_enr(nom_brut, enr_noms),
                 "couleur": COULEURS_FILIERES.get(nom_brut, "#666666"),
             }
         )
@@ -269,18 +150,25 @@ def _extraire_filieres_region(
     return filieres
 
 
+def nom_fil_enr(nom_brut: str, enr_noms: set[str]) -> bool:
+    """Indique si une filière appartient aux énergies renouvelables."""
+    return nom_brut in enr_noms
+
+
 def generer_html_carte_flux(
     recap_df: pd.DataFrame,
     regions_choisies: list[str],
     resume_global: dict[str, str],
 ) -> str:
-    """Génère la carte interactive SVG/JS hors-ligne sans masquer la carte."""
+    """Génère la carte interactive des 13 régions avec animations fluides."""
+    regions_svg = _charger_regions_svg()
     recap_idx = recap_df.set_index("Région")
     filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
     enr_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_ENR]
     enr_noms = {c.replace(" (MW)", "") for c in COLONNES_ENR}
 
     donnees_regions: list[dict[str, object]] = []
+    donnees_par_nom: dict[str, dict[str, object]] = {}
     regions_json: dict[str, dict[str, object]] = {}
 
     for reg in regions_choisies:
@@ -297,25 +185,24 @@ def generer_html_carte_flux(
         est_export = solde < 0
         signe = "" if est_export else "+"
         solde_str = f"{signe}{_formater_fr(solde, 1)} TWh"
-        coords = CENTROIDES_REGIONS.get(nom_str, NOEUD_RESEAU)
-        px, py = _projeter(*coords)
+        px, py = _centre_region(regions_svg, nom_str)
         filieres = _extraire_filieres_region(row, filieres_twh, enr_noms, prod_tot)
 
-        donnees_regions.append(
-            {
-                "nom": nom_str,
-                "conso": float(row["Conso (TWh)"]),
-                "taux_enr": float(row["Taux EnR (%)"]),
-                "part_enr_prod": part_enr_prod,
-                "solde": solde,
-            }
-        )
+        entree: dict[str, object] = {
+            "nom": nom_str,
+            "conso": float(row["Conso (TWh)"]),
+            "taux_enr": float(row["Taux EnR (%)"]),
+            "part_enr_prod": part_enr_prod,
+            "solde": solde,
+        }
+        donnees_regions.append(entree)
+        donnees_par_nom[nom_str] = entree
         regions_json[nom_str] = {
             "nom": nom_str,
             "px": px,
             "py": py,
             "est_export": est_export,
-            "statut": "Exportateur net" if est_export else "Importateur net",
+            "statut": "↗ Exportateur" if est_export else "↙ Importateur",
             "solde_str": solde_str,
             "conso_str": f"{_formater_fr(float(row['Conso (TWh)']), 1)} TWh",
             "prod_tot_str": f"{_formater_fr(prod_tot, 1)} TWh",
@@ -325,19 +212,38 @@ def generer_html_carte_flux(
             "part_enr_prod_str": f"{_formater_fr(part_enr_prod, 0)} %",
             "part_non_enr_str": f"{_formater_fr(part_non_enr, 0)} %",
             "flux_dir": (
-                "Exporte de l'électricité vers le réseau et les régions en déficit."
+                "Exporte son surplus d'électricité vers les régions en déficit."
                 if est_export
-                else "Importe de l'électricité depuis les régions exportatrices et le réseau."
+                else "Reçoit de l'électricité depuis les régions exportatrices."
             ),
             "filieres": filieres,
         }
 
-    flux = _construire_flux(donnees_regions)
-    affiche_noeud_reseau = any(bool(f.get("reseau")) for f in flux)
+    flux = _construire_flux(donnees_regions, regions_svg)
 
-    poly_hexagone = _contour_svg(CONTOUR_HEXAGONE)
-    poly_corse = _contour_svg(CONTOUR_CORSE)
+    # Polygones des 13 régions métropolitaines
+    polygones_fond: list[str] = []
+    polygones_actifs: list[str] = []
+    for nom_reg, info in regions_svg.items():
+        chemin_d = str(info["d"])
+        nom_safe = html.escape(nom_reg)
+        if nom_reg not in donnees_par_nom:
+            polygones_fond.append(
+                f'<path d="{chemin_d}" fill="#EEF2F7" stroke="#FFFFFF" '
+                'stroke-width="1.3" stroke-linejoin="round" />'
+            )
+            continue
+        solde = float(donnees_par_nom[nom_reg]["solde"])  # type: ignore[arg-type]
+        est_export = solde < 0
+        classe_poly = "region-poly--exp" if est_export else "region-poly--imp"
+        polygones_actifs.append(
+            f'<g class="region-noeud" data-region="{nom_safe}" '
+            f'role="button" tabindex="0" aria-label="Zoomer sur {nom_safe}">'
+            f'<path d="{chemin_d}" class="region-poly {classe_poly}" />'
+            "</g>"
+        )
 
+    # Flux animés avec 3 particules échelonnées
     defs_chemins: list[str] = []
     couches_flux: list[str] = []
     for item in flux:
@@ -346,100 +252,87 @@ def generer_html_carte_flux(
         src_nom = html.escape(str(item.get("src_nom", "")))
         dst_nom = html.escape(str(item.get("dst_nom", "")))
         principal = bool(item["principal"])
-        est_reseau = bool(item.get("reseau"))
-        largeur = 4.5 if principal else 2.6
-        duree = "2.2s" if principal else "3.1s"
-        duree_demi = "1.1s" if principal else "1.55s"
-        couleur = "#000091" if not est_reseau else "#4E68B2"
-        marker = "url(#fleche-principale)" if not est_reseau else "url(#fleche-reseau)"
+        largeur = 4.2 if principal else 2.6
+        duree_sec = 2.1 if principal else 2.9
+        d1 = f"{duree_sec / 3:.2f}s"
+        d2 = f"{2 * duree_sec / 3:.2f}s"
+        couleur = "#000091"
 
         defs_chemins.append(f'<path id="{fid}" d="{chemin}" />')
         couches_flux.append(
             f'<g class="flux-groupe" data-src="{src_nom}" data-dst="{dst_nom}">'
             f'<path d="{chemin}" fill="none" stroke="{couleur}" '
-            f'stroke-opacity="0.22" stroke-width="{largeur + 2.5}" '
+            f'stroke-opacity="0.18" stroke-width="{largeur + 4.0}" '
             'stroke-linecap="round" />'
             f'<path d="{chemin}" fill="none" stroke="{couleur}" '
             f'stroke-width="{largeur}" stroke-dasharray="10 8" '
-            f'marker-end="{marker}" class="flux-anime" />'
-            f'<circle r="4.2" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
-            f'<animateMotion dur="{duree}" repeatCount="indefinite">'
+            'marker-end="url(#fleche-principale)" class="flux-anime" />'
+            f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
+            f'<animateMotion dur="{duree_sec:.1f}s" repeatCount="indefinite">'
             f'<mpath href="#{fid}" /></animateMotion></circle>'
-            f'<circle r="4.2" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
-            f'<animateMotion dur="{duree}" begin="{duree_demi}" '
+            f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
+            f'<animateMotion dur="{duree_sec:.1f}s" begin="{d1}" '
+            f'repeatCount="indefinite"><mpath href="#{fid}" /></animateMotion>'
+            "</circle>"
+            f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
+            f'<animateMotion dur="{duree_sec:.1f}s" begin="{d2}" '
             f'repeatCount="indefinite"><mpath href="#{fid}" /></animateMotion>'
             "</circle>"
             "</g>"
         )
 
-    points_fond: list[str] = []
-    selection_set = {str(r["nom"]) for r in donnees_regions}
-    for nom_reg, coords in CENTROIDES_REGIONS.items():
-        if nom_reg in selection_set:
-            continue
-        px, py = _projeter(*coords)
-        points_fond.append(
-            f'<circle cx="{px}" cy="{py}" r="3.5" fill="#CBD5E1" '
-            'stroke="#FFFFFF" stroke-width="1" />'
-        )
-
-    noeuds_actifs: list[str] = []
-    if affiche_noeud_reseau:
-        rx, ry = _projeter(*NOEUD_RESEAU)
-        noeuds_actifs.append(
-            f'<g class="noeud-reseau">'
-            f'<circle cx="{rx}" cy="{ry}" r="6" fill="#4E68B2" '
-            'stroke="#FFFFFF" stroke-width="2" />'
-            f'<rect x="{rx - 46}" y="{ry + 10}" width="92" height="19" rx="3" '
-            'fill="#F5F5FE" stroke="#4E68B2" stroke-width="1" />'
-            f'<text x="{rx}" y="{ry + 23}" text-anchor="middle" '
-            'font-size="10" font-weight="700" fill="#000091">Réseau national</text>'
-            "</g>"
-        )
-
     offsets_labels: dict[str, tuple[float, float]] = {
         "Île-de-France": (0.0, -34.0),
-        "Auvergne-Rhône-Alpes": (14.0, -34.0),
-        "Occitanie": (0.0, 26.0),
+        "Auvergne-Rhône-Alpes": (14.0, -36.0),
+        "Occitanie": (0.0, 28.0),
     }
 
+    etiquettes_actives: list[str] = []
     for reg in donnees_regions:
         nom = str(reg["nom"])
         nom_safe = html.escape(nom)
         solde = float(reg["solde"])  # type: ignore[arg-type]
         est_export = solde < 0
-        couleur = "#18753C" if est_export else "#B34000"
-        fond_badge = "#E9FBF0" if est_export else "#FFF1EE"
+        couleur = "#125B2E" if est_export else "#A61B00"
+        bordure = "#18753C" if est_export else "#C9191E"
+        fond_badge = "#D6FBE4" if est_export else "#FFE5E0"
         signe = "" if est_export else "+"
-        solde_txt = f"{signe}{_formater_fr(solde, 1)} TWh"
-        coords = CENTROIDES_REGIONS.get(nom, NOEUD_RESEAU)
-        px, py = _projeter(*coords)
+        verbe = "Exporte" if est_export else "Importe"
+        fleche = "↗" if est_export else "↙"
+        solde_label = f"{fleche} {signe}{_formater_fr(solde, 1)} TWh · {verbe}"
+
+        px, py = _centre_region(regions_svg, nom)
         ox, oy = offsets_labels.get(nom, (0.0, -28.0))
-        largeur_box = max(116, len(nom) * 6 + 18)
+        largeur_box = max(
+            142.0,
+            len(nom) * 6.5 + 22.0,
+            len(solde_label) * 5.8 + 20.0,
+        )
         marge_x = largeur_box / 2.0 + 6.0
         lx = max(marge_x, min(560.0 - marge_x, px + ox))
         ly = max(24.0, min(500.0, py + oy))
+        w_badge = largeur_box - 16.0
 
-        noeuds_actifs.append(
+        etiquettes_actives.append(
             f'<g class="region-noeud" data-region="{nom_safe}" '
             f'role="button" tabindex="0" aria-label="Zoomer sur {nom_safe}">'
-            f'<circle cx="{px}" cy="{py}" r="24" fill="transparent" />'
-            f'<circle cx="{px}" cy="{py}" r="14" fill="{couleur}" '
-            'fill-opacity="0.18" class="halo-pulsant" />'
-            f'<circle cx="{px}" cy="{py}" r="7.5" fill="{couleur}" '
-            'stroke="#FFFFFF" stroke-width="2.5" class="region-pastille" />'
-            f'<g transform="translate({lx:.1f}, {ly:.1f})">'
-            f'<rect x="{-largeur_box / 2:.1f}" y="-16" width="{largeur_box}" '
-            'height="33" rx="2" fill="#FFFFFF" stroke="#DDDDDD" '
+            f'<circle cx="{px}" cy="{py}" r="14" fill="{bordure}" '
+            'fill-opacity="0.22" class="halo-pulsant" />'
+            f'<circle cx="{px}" cy="{py}" r="6.8" fill="{bordure}" '
+            'stroke="#FFFFFF" stroke-width="2.2" />'
+            f'<g transform="translate({lx:.1f}, {ly:.1f})" '
+            'filter="url(#ombre-label)">'
+            f'<rect x="{-largeur_box / 2:.1f}" y="-17" width="{largeur_box:.1f}" '
+            'height="35" rx="2" fill="#FFFFFF" stroke="#DDDDDD" '
             'stroke-width="1" class="region-box" />'
-            f'<rect x="{-largeur_box / 2:.1f}" y="-16" width="4" height="33" '
-            f'fill="{couleur}" />'
-            f'<text x="2" y="-3" text-anchor="middle" font-size="10.5" '
+            f'<rect x="{-largeur_box / 2:.1f}" y="-17" width="4" height="35" '
+            f'fill="{bordure}" />'
+            f'<text x="2" y="-4" text-anchor="middle" font-size="10.5" '
             f'font-weight="700" fill="#161616">{nom_safe}</text>'
-            f'<rect x="-42" y="2" width="84" height="13" rx="2" '
-            f'fill="{fond_badge}" />'
-            f'<text x="0" y="11.5" text-anchor="middle" font-size="9.5" '
-            f'font-weight="700" fill="{couleur}">{html.escape(solde_txt)}</text>'
+            f'<rect x="{-w_badge / 2:.1f}" y="1.5" width="{w_badge:.1f}" '
+            f'height="13.5" rx="2" fill="{fond_badge}" />'
+            f'<text x="0" y="11" text-anchor="middle" font-size="9.2" '
+            f'font-weight="700" fill="{couleur}">{html.escape(solde_label)}</text>'
             "</g>"
             "</g>"
         )
@@ -450,7 +343,7 @@ def generer_html_carte_flux(
         solde = float(reg["solde"])  # type: ignore[arg-type]
         est_export = solde < 0
         classe_badge = "badge-exp" if est_export else "badge-imp"
-        statut = "Exportateur net" if est_export else "Importateur net"
+        statut = "↗ Exportateur" if est_export else "↙ Importateur"
         signe = "" if est_export else "+"
         solde_str = f"{signe}{_formater_fr(solde, 1)} TWh"
         enr_conso = _formater_fr(float(reg["taux_enr"]), 1)  # type: ignore[arg-type]
@@ -534,10 +427,11 @@ body {{
   color: #000091;
   font-size: 0.74rem;
   font-weight: 700;
-  padding: 0.2rem 0.5rem;
+  padding: 0.22rem 0.55rem;
   align-items: center;
   gap: 0.45rem;
   z-index: 8;
+  animation: derouler-panneau 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 .carte-focus-pill.visible {{
   display: inline-flex;
@@ -569,12 +463,41 @@ body {{
   padding: 0.2rem 0.48rem;
   cursor: pointer;
   line-height: 1.2;
+  transition: background-color 0.15s ease;
 }}
 .zoom-btn:hover {{
   background: #F5F5FE;
 }}
 .region-noeud {{
   cursor: pointer;
+}}
+.region-poly {{
+  stroke-linejoin: round;
+  transition: fill 0.22s ease, stroke-width 0.2s ease, filter 0.2s ease;
+}}
+.region-poly--exp {{
+  fill: #C8F7DC;
+  stroke: #18753C;
+  stroke-width: 1.8;
+}}
+.region-poly--imp {{
+  fill: #FDE2DC;
+  stroke: #C9191E;
+  stroke-width: 1.8;
+}}
+.region-noeud:hover .region-poly--exp {{
+  fill: #A7F0C7;
+}}
+.region-noeud:hover .region-poly--imp {{
+  fill: #FAC6BC;
+}}
+.region-noeud.noeud-actif .region-poly--exp {{
+  fill: #98ECC0;
+  stroke-width: 2.5;
+}}
+.region-noeud.noeud-actif .region-poly--imp {{
+  fill: #F7B7AA;
+  stroke-width: 2.5;
 }}
 .region-noeud:hover .region-box {{
   stroke: #000091;
@@ -585,7 +508,7 @@ body {{
   stroke-width: 2.2;
 }}
 .flux-groupe {{
-  transition: opacity 0.22s ease;
+  transition: opacity 0.28s ease;
 }}
 .flux-groupe.flux-attenue {{
   opacity: 0.22;
@@ -595,9 +518,9 @@ body {{
 }}
 .carte-legende {{
   display: flex;
-  gap: 1rem;
+  gap: 0.85rem;
   flex-wrap: wrap;
-  font-size: 0.75rem;
+  font-size: 0.73rem;
   color: #3A3A3A;
   padding-top: 0.45rem;
   border-top: 1px solid #E5E7EB;
@@ -615,20 +538,30 @@ body {{
   display: inline-block;
 }}
 .flux-anime {{
-  animation: defilement-flux 1.4s linear infinite;
+  animation: defilement-flux 1.3s linear infinite;
 }}
 @keyframes defilement-flux {{
   from {{ stroke-dashoffset: 36; }}
   to {{ stroke-dashoffset: 0; }}
 }}
 .halo-pulsant {{
-  animation: pulsation 2.4s ease-in-out infinite;
+  animation: pulsation 2.2s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }}
 @keyframes pulsation {{
-  0%, 100% {{ opacity: 0.28; }}
-  50% {{ opacity: 0.75; }}
+  0%, 100% {{ opacity: 0.28; transform: scale(1); }}
+  50% {{ opacity: 0.72; transform: scale(1.22); }}
+}}
+@keyframes derouler-panneau {{
+  from {{
+    opacity: 0;
+    transform: translateY(-8px);
+  }}
+  to {{
+    opacity: 1;
+    transform: translateY(0);
+  }}
 }}
 .synthese-panel {{
   display: flex;
@@ -681,11 +614,12 @@ body {{
   background: #FFFFFF;
   padding: 0.55rem 0.8rem;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
 }}
 .reg-row:hover {{
   background: #F5F5FE;
   border-color: #000091;
+  transform: translateX(2px);
 }}
 .reg-row.reg-row--active {{
   border-color: #000091;
@@ -705,20 +639,22 @@ body {{
   color: #161616;
 }}
 .reg-badge {{
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
-  padding: 0.14rem 0.45rem;
+  padding: 0.16rem 0.5rem;
   border-radius: 2px;
   white-space: nowrap;
 }}
 .badge-exp {{
-  background: #B8FEC9;
-  color: #18753C;
+  background: #D6FBE4;
+  color: #125B2E;
+  border: 1px solid #18753C;
 }}
 .badge-imp {{
-  background: #FFE9E6;
-  color: #B34000;
+  background: #FFE5E0;
+  color: #A61B00;
+  border: 1px solid #C9191E;
 }}
 .reg-row__metrics {{
   display: flex;
@@ -744,6 +680,7 @@ body {{
 }}
 .detail-content.visible {{
   display: block;
+  animation: derouler-panneau 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 .detail-head {{
   display: flex;
@@ -792,9 +729,12 @@ body {{
   width: 100%;
   height: 6px;
   background: #EEEEEE;
+  overflow: hidden;
 }}
 .bar-fill {{
+  width: 0%;
   height: 6px;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 .detail-flux {{
   font-size: 0.72rem;
@@ -836,36 +776,41 @@ body {{
       </div>
       <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="460"
            xmlns="http://www.w3.org/2000/svg" role="img"
-           aria-label="Carte interactive animée des flux électriques régionaux">
+           aria-label="Carte interactive des 13 régions et flux électriques">
         <defs>
+          <filter id="ombre-carte" x="-5%" y="-5%" width="110%" height="110%">
+            <feDropShadow dx="0" dy="3" stdDeviation="4"
+                          flood-color="#000033" flood-opacity="0.08" />
+          </filter>
+          <filter id="ombre-label" x="-10%" y="-15%" width="120%" height="140%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.5"
+                          flood-color="#000022" flood-opacity="0.14" />
+          </filter>
           <marker id="fleche-principale" viewBox="0 0 10 10" refX="8" refY="5"
                   markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#000091" />
           </marker>
-          <marker id="fleche-reseau" viewBox="0 0 10 10" refX="8" refY="5"
-                  markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#4E68B2" />
-          </marker>
           {"".join(defs_chemins)}
         </defs>
-        <polygon points="{poly_hexagone}" fill="#EEF2FF" stroke="#94A3B8"
-                 stroke-width="1.6" stroke-linejoin="round" />
-        <polygon points="{poly_corse}" fill="#EEF2FF" stroke="#94A3B8"
-                 stroke-width="1.5" stroke-linejoin="round" />
-        {"".join(points_fond)}
+        <g filter="url(#ombre-carte)">
+          {"".join(polygones_fond)}
+          {"".join(polygones_actifs)}
+        </g>
         {"".join(couches_flux)}
-        {"".join(noeuds_actifs)}
+        {"".join(etiquettes_actives)}
       </svg>
     </div>
     <div class="carte-legende">
       <span class="leg-item">
-        <span class="leg-dot" style="background:#18753C;"></span>Exportateur net (&lt; 0)
+        <span class="leg-dot" style="background:#18753C;"></span>
+        ↗ Exportateur (produit plus qu'il ne consomme)
       </span>
       <span class="leg-item">
-        <span class="leg-dot" style="background:#B34000;"></span>Importateur net (&gt; 0)
+        <span class="leg-dot" style="background:#C9191E;"></span>
+        ↙ Importateur (reçoit de l'électricité)
       </span>
       <span class="leg-item">
-        <span class="leg-dot" style="background:#000091;"></span>Flux schématique animé
+        <span class="leg-dot" style="background:#000091;"></span>Flux animé
       </span>
     </div>
   </div>
@@ -933,7 +878,7 @@ body {{
     if (animId) cancelAnimationFrame(animId);
     const depart = {{ ...vbActuel }};
     const debut = performance.now();
-    const duree = 320;
+    const duree = 380;
     function etape(maintenant) {{
       const t = Math.min(1, (maintenant - debut) / duree);
       const ease = 1 - Math.pow(1 - t, 3);
@@ -982,7 +927,7 @@ body {{
   }}
 
   function ajouterGroupe(titre, totalTxt, items, estNonEnr) {{
-    if (!items.length) return;
+    if (!items.length) return [];
     const head = document.createElement("div");
     head.className = "group-heading" + (estNonEnr ? " group-heading--non-enr" : "");
     const tSpan = document.createElement("span");
@@ -992,6 +937,7 @@ body {{
     head.append(tSpan, vSpan);
     detGroups.append(head);
 
+    const barres = [];
     items.forEach((f) => {{
       const row = document.createElement("div");
       row.className = "bar-row";
@@ -1007,13 +953,16 @@ body {{
       track.className = "bar-track";
       const fill = document.createElement("div");
       fill.className = "bar-fill";
-      fill.style.width = Math.max(2, f.pct) + "%";
+      fill.style.width = "0%";
+      fill.dataset.targetWidth = Math.max(2, f.pct) + "%";
       fill.style.backgroundColor = f.couleur;
       track.append(fill);
 
       row.append(top, track);
       detGroups.append(row);
+      barres.push(fill);
     }});
+    return barres;
   }}
 
   function afficherDetail(data) {{
@@ -1030,13 +979,13 @@ body {{
     detGroups.replaceChildren();
     const enrItems = data.filieres.filter((f) => f.est_enr);
     const nonEnrItems = data.filieres.filter((f) => !f.est_enr);
-    ajouterGroupe(
+    const b1 = ajouterGroupe(
       "Énergies renouvelables (EnR)",
       data.part_enr_prod_str + " (" + data.prod_enr_str + ")",
       enrItems,
       false
     );
-    ajouterGroupe(
+    const b2 = ajouterGroupe(
       "Autres productions (non renouvelables)",
       data.part_non_enr_str + " (" + data.prod_non_enr_str + ")",
       nonEnrItems,
@@ -1045,7 +994,17 @@ body {{
     detFlux.textContent = data.flux_dir;
 
     placeholder.style.display = "none";
+    detailContent.classList.remove("visible");
+    void detailContent.offsetWidth;
     detailContent.classList.add("visible");
+
+    requestAnimationFrame(() => {{
+      requestAnimationFrame(() => {{
+        b1.concat(b2).forEach((el) => {{
+          el.style.width = el.dataset.targetWidth;
+        }});
+      }});
+    }});
   }}
 
   function reinitialiserVue() {{
