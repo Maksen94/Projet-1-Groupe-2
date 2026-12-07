@@ -1,10 +1,11 @@
 """Carte de France interactive des 13 régions et flux animés (hors-ligne)."""
 
-from functools import lru_cache
 import html
 import json
 import math
+from functools import lru_cache
 from pathlib import Path
+from typing import TypedDict
 
 import pandas as pd
 import streamlit as st
@@ -14,6 +15,47 @@ from src.indicators import COLONNES_ENR, COLONNES_PRODUCTION
 CHEMIN_REGIONS_SVG = (
     Path(__file__).resolve().parent / "assets" / "regions_france.json"
 )
+
+
+class RegionSvg(TypedDict):
+    """Géométrie et centroïde d'une région sur la carte SVG."""
+
+    code: str
+    d: str
+    centre: list[float]
+
+
+class DonneeRegion(TypedDict):
+    """Indicateurs agrégés d'une région sélectionnée."""
+
+    nom: str
+    conso: float
+    taux_enr: float
+    part_enr_prod: float
+    solde: float
+
+
+class FiliereInfo(TypedDict):
+    """Détail d'une filière de production pour le panneau interactif."""
+
+    nom: str
+    twh: float
+    twh_str: str
+    pct: float
+    pct_str: str
+    est_enr: bool
+    couleur: str
+
+
+class FluxInfo(TypedDict):
+    """Flux directionnel animé entre deux régions."""
+
+    id: str
+    src_nom: str
+    dst_nom: str
+    path: str
+    volume: float
+    principal: bool
 
 COULEURS_FILIERES: dict[str, str] = {
     "Hydraulique": "#18753C",
@@ -34,20 +76,20 @@ LIBELLES_FILIERES: dict[str, str] = {
 
 
 @lru_cache(maxsize=1)
-def _charger_regions_svg() -> dict[str, dict[str, object]]:
+def _charger_regions_svg() -> dict[str, RegionSvg]:
     """Charge les tracés SVG et centroïdes des 13 régions métropolitaines."""
     return json.loads(CHEMIN_REGIONS_SVG.read_text(encoding="utf-8"))
 
 
 def _centre_region(
-    regions_svg: dict[str, dict[str, object]],
+    regions_svg: dict[str, RegionSvg],
     nom: str,
 ) -> tuple[float, float]:
     """Retourne les coordonnées projetées (x, y) du centroïde d'une région."""
     info = regions_svg.get(nom)
     if not info:
         return 280.0, 270.0
-    centre = info["centre"]  # type: ignore[index]
+    centre = info["centre"]
     return float(centre[0]), float(centre[1])
 
 
@@ -75,28 +117,28 @@ def _chemin_courbe(
 
 
 def _construire_flux(
-    donnees_regions: list[dict[str, object]],
-    regions_svg: dict[str, dict[str, object]],
-) -> list[dict[str, object]]:
+    donnees_regions: list[DonneeRegion],
+    regions_svg: dict[str, RegionSvg],
+) -> list[FluxInfo]:
     """Relie les régions exportatrices sélectionnées aux importatrices."""
-    exportatrices = [r for r in donnees_regions if float(r["solde"]) < 0]  # type: ignore[arg-type]
-    importatrices = [r for r in donnees_regions if float(r["solde"]) > 0]  # type: ignore[arg-type]
+    exportatrices = [r for r in donnees_regions if r["solde"] < 0]
+    importatrices = [r for r in donnees_regions if r["solde"] > 0]
 
     if not exportatrices or not importatrices:
         return []
 
-    total_imp = sum(float(r["solde"]) for r in importatrices) or 1.0  # type: ignore[arg-type]
-    flux: list[dict[str, object]] = []
+    total_imp = sum(r["solde"] for r in importatrices) or 1.0
+    flux: list[FluxInfo] = []
     paires_creees = 0
 
     for exp in exportatrices:
-        nom_exp = str(exp["nom"])
+        nom_exp = exp["nom"]
         pos_exp = _centre_region(regions_svg, nom_exp)
-        cap_exp = abs(float(exp["solde"]))  # type: ignore[arg-type]
+        cap_exp = abs(exp["solde"])
         for idx, imp in enumerate(importatrices):
-            nom_imp = str(imp["nom"])
+            nom_imp = imp["nom"]
             pos_imp = _centre_region(regions_svg, nom_imp)
-            part = float(imp["solde"]) / total_imp  # type: ignore[arg-type]
+            part = imp["solde"] / total_imp
             volume = round(min(cap_exp, total_imp) * part, 1)
             courbure = 26.0 if idx % 2 == 0 else -26.0
             flux.append(
@@ -124,11 +166,11 @@ def _extraire_filieres_region(
     filieres_twh: list[str],
     enr_noms: set[str],
     prod_tot: float,
-) -> list[dict[str, object]]:
+) -> list[FiliereInfo]:
     """Construit la liste triée et explicite des filières d'une région."""
     if prod_tot <= 0:
         return []
-    filieres: list[dict[str, object]] = []
+    filieres: list[FiliereInfo] = []
     for col_twh in filieres_twh:
         nom_brut = col_twh.replace(" (TWh)", "")
         val_twh = float(row[col_twh])
@@ -146,7 +188,7 @@ def _extraire_filieres_region(
                 "couleur": COULEURS_FILIERES.get(nom_brut, "#666666"),
             }
         )
-    filieres.sort(key=lambda f: float(f["twh"]), reverse=True)  # type: ignore[arg-type]
+    filieres.sort(key=lambda f: f["twh"], reverse=True)
     return filieres
 
 
@@ -167,8 +209,8 @@ def generer_html_carte_flux(
     enr_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_ENR]
     enr_noms = {c.replace(" (MW)", "") for c in COLONNES_ENR}
 
-    donnees_regions: list[dict[str, object]] = []
-    donnees_par_nom: dict[str, dict[str, object]] = {}
+    donnees_regions: list[DonneeRegion] = []
+    donnees_par_nom: dict[str, DonneeRegion] = {}
     regions_json: dict[str, dict[str, object]] = {}
 
     for reg in regions_choisies:
@@ -188,7 +230,7 @@ def generer_html_carte_flux(
         px, py = _centre_region(regions_svg, nom_str)
         filieres = _extraire_filieres_region(row, filieres_twh, enr_noms, prod_tot)
 
-        entree: dict[str, object] = {
+        entree: DonneeRegion = {
             "nom": nom_str,
             "conso": float(row["Conso (TWh)"]),
             "taux_enr": float(row["Taux EnR (%)"]),
@@ -233,7 +275,7 @@ def generer_html_carte_flux(
                 'stroke-width="1.3" stroke-linejoin="round" />'
             )
             continue
-        solde = float(donnees_par_nom[nom_reg]["solde"])  # type: ignore[arg-type]
+        solde = donnees_par_nom[nom_reg]["solde"]
         est_export = solde < 0
         classe_poly = "region-poly--exp" if est_export else "region-poly--imp"
         polygones_actifs.append(
@@ -289,9 +331,9 @@ def generer_html_carte_flux(
 
     etiquettes_actives: list[str] = []
     for reg in donnees_regions:
-        nom = str(reg["nom"])
+        nom = reg["nom"]
         nom_safe = html.escape(nom)
-        solde = float(reg["solde"])  # type: ignore[arg-type]
+        solde = reg["solde"]
         est_export = solde < 0
         couleur = "#125B2E" if est_export else "#A61B00"
         bordure = "#18753C" if est_export else "#C9191E"
@@ -339,15 +381,15 @@ def generer_html_carte_flux(
 
     cartes_droite: list[str] = []
     for reg in donnees_regions:
-        nom = html.escape(str(reg["nom"]))
-        solde = float(reg["solde"])  # type: ignore[arg-type]
+        nom = html.escape(reg["nom"])
+        solde = reg["solde"]
         est_export = solde < 0
         classe_badge = "badge-exp" if est_export else "badge-imp"
         statut = "↗ Exportateur" if est_export else "↙ Importateur"
         signe = "" if est_export else "+"
         solde_str = f"{signe}{_formater_fr(solde, 1)} TWh"
-        enr_conso = _formater_fr(float(reg["taux_enr"]), 1)  # type: ignore[arg-type]
-        enr_prod = _formater_fr(float(reg["part_enr_prod"]), 0)  # type: ignore[arg-type]
+        enr_conso = _formater_fr(reg["taux_enr"], 1)
+        enr_prod = _formater_fr(reg["part_enr_prod"], 0)
         cartes_droite.append(
             f'<div class="reg-row" data-region="{nom}" role="button" tabindex="0">'
             '<div class="reg-row__head">'
