@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Protocol, TypedDict, cast
 
-import streamlit as st
+import streamlit.components.v1 as components
 
 from app.dsfr_theme import (
     COULEUR_EXPORT,
@@ -534,6 +534,7 @@ def generer_html_carte_flux(
 body {{
   margin: 0;
   padding: 0;
+  overflow: hidden;
   font-family: "Marianne", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   color: #161616;
   background: #FFFFFF;
@@ -541,14 +542,14 @@ body {{
 .carte-shell {{
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.5rem;
   width: 100%;
 }}
 .carte-panel {{
   border: 1px solid #DDDDDD;
   border-top: 3px solid #000091;
   background: #FAFBFF;
-  padding: 0.8rem 1rem;
+  padding: 0.6rem 0.9rem;
   width: 100%;
 }}
 .carte-titre {{
@@ -729,7 +730,7 @@ body {{
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.48rem 0.85rem;
+  padding: 0.4rem 0.78rem;
   background: #FFFFFF;
   border: 1px solid #DDDDDD;
   border-bottom: 2px solid #CCCCCC;
@@ -781,7 +782,7 @@ body {{
   border: 1px solid #DDDDDD;
   border-left: 4px solid #000091;
   background: #FFFFFF;
-  padding: 0.8rem 1rem;
+  padding: 0.65rem 0.9rem;
 }}
 .detail-placeholder {{
   font-size: 0.82rem;
@@ -811,13 +812,13 @@ body {{
 .detail-meta {{
   font-size: 0.78rem;
   color: #3A3A3A;
-  margin-bottom: 0.6rem;
+  margin-bottom: 0.45rem;
   font-variant-numeric: tabular-nums;
 }}
 .detail-groups-grid {{
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 0.85rem;
+  gap: 0.75rem;
 }}
 .group-heading {{
   font-size: 0.72rem;
@@ -825,7 +826,7 @@ body {{
   text-transform: uppercase;
   letter-spacing: 0.02em;
   color: #000091;
-  margin: 0.2rem 0 0.35rem 0;
+  margin: 0.1rem 0 0.28rem 0;
   display: flex;
   justify-content: space-between;
 }}
@@ -833,8 +834,8 @@ body {{
   color: #3A3A3A;
 }}
 .bar-row {{
-  font-size: 0.76rem;
-  margin-bottom: 0.32rem;
+  font-size: 0.75rem;
+  margin-bottom: 0.24rem;
 }}
 .bar-top {{
   display: flex;
@@ -886,7 +887,7 @@ body {{
                 title="Dézoomer">&minus;</button>
         <button type="button" class="zoom-btn" id="btn-zoom-reset">Vue France</button>
       </div>
-      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="470"
+      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="415"
            xmlns="http://www.w3.org/2000/svg" role="img"
            aria-label="Carte interactive des 13 régions et flux électriques">
         <defs>
@@ -1166,4 +1167,4 @@ def afficher_carte_flux_france(
         regions_choisies,
         periode_label,
     )
-    _ = st.iframe(html_carte, width="stretch", height=780)
+    _ = components.html(html_carte, height=840, scrolling=False)

@@ -595,7 +595,7 @@ with onglet_mix:
                     "debut_pct": debut_pct,
                     "fin_pct": fin_pct,
                     "milieu_pct": (debut_pct + fin_pct) / 2.0,
-                    "Étiquette": f"{formater(pct, 0)} %" if pct >= 8.0 else "",
+                    "Étiquette": f"{formater(pct, 0)} %" if pct >= 7.0 else "",
                 }
             )
 
@@ -659,7 +659,7 @@ with onglet_mix:
     df_3b = pd.DataFrame(rows_3b)
     barres_3b = (
         alt.Chart(df_3b)
-        .mark_bar(height=28)
+        .mark_bar(size=32)
         .encode(
             x=alt.X(
                 "debut_pct:Q",
@@ -671,7 +671,12 @@ with onglet_mix:
                 "Région:N",
                 sort=regions_choisies,
                 title=None,
-                axis=alt.Axis(labelLimit=200),
+                scale=alt.Scale(paddingInner=0.35),
+                axis=alt.Axis(
+                    labelLimit=220,
+                    labelFontSize=13,
+                    labelFontWeight="bold",
+                ),
             ),
             color=alt.Color(
                 "Filière:N",
@@ -695,15 +700,24 @@ with onglet_mix:
     )
     textes_3b = (
         alt.Chart(df_3b)
-        .mark_text(fontSize=11, fontWeight="bold", color="#FFFFFF")
+        .mark_text(fontSize=12, fontWeight="bold")
         .encode(
             x=alt.X("milieu_pct:Q"),
-            y=alt.Y("Région:N", sort=regions_choisies),
+            y=alt.Y(
+                "Région:N",
+                sort=regions_choisies,
+                scale=alt.Scale(paddingInner=0.35),
+            ),
             text=alt.Text("Étiquette:N"),
+            color=alt.condition(
+                "datum['Filière'] === 'Solaire'",
+                alt.value("#161616"),
+                alt.value("#FFFFFF"),
+            ),
         )
     )
     chart_3b = (barres_3b + textes_3b).properties(
-        height=240,
+        height=alt.Step(54),
         title=alt.Title(
             "Des mix opposés : nucléaire dominant en AURA, EnR majoritaires en "
             + "Occitanie, production marginale thermique et bioénergies en IDF",
