@@ -15,7 +15,7 @@ RACINE = Path(__file__).resolve().parent.parent
 if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
-from app.carte_france import afficher_carte_flux_france
+from app.carte_france import afficher_carte_flux_france, vers_float
 from app.dsfr_theme import (
     ROUGE_MARIANNE,
     TEXTE_TITRE,
@@ -57,7 +57,7 @@ REGIONS_PAR_DEFAUT = ["Île-de-France", "Auvergne-Rhône-Alpes", "Occitanie"]
 SOURCE_CHART = "Source : RTE (éCO2mix) & INSEE (RP 2021) — Licence Ouverte Etalab 2.0"
 
 st.set_page_config(
-    page_title="Observatoire du mix électrique régional — AREC",
+    page_title="AREC Île-de-France — Diagnostic du mix électrique (2021–2026)",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -92,12 +92,10 @@ def preparer_serie_mensuelle(df_sel: pd.DataFrame) -> pd.DataFrame:
     travail["Prod EnR (MWh)"] = travail[COLONNES_ENR].sum(axis=1) * 0.5
     travail["Solde (MWh)"] = travail["Ech. physiques (MW)"] * 0.5
 
-    mensuel = (
-        travail.groupby(["Mois", "Région"], observed=True)[
+    mensuel = pd.DataFrame(
+        travail.groupby(["Mois", "Région"], observed=True, as_index=False)[
             ["Conso (MWh)", "Prod EnR (MWh)", "Solde (MWh)"]
-        ]
-        .sum()
-        .reset_index()
+        ].sum()
     )
     mensuel["Région"] = mensuel["Région"].astype(str)
     mensuel["Taux couverture EnR (%)"] = (
@@ -123,7 +121,7 @@ def preparer_recapitulatif_regional(
         taux_enr = compute_enr_share(grp, sur_consommation=True)
         ech = compute_trade_balance(grp)
         pointe = compute_peak_power(grp)
-        pop = float(pop_map.get(reg, 0))
+        pop = vers_float(pop_map.get(reg, 0))
         conso_hab_an = (
             (compute_total_consumption(grp) * facteur_annuel / pop)
             if pop > 0
@@ -136,11 +134,14 @@ def preparer_recapitulatif_regional(
             "Conso (MWh/hab/an)": round(conso_hab_an, 2),
             "Taux EnR (%)": round(taux_enr, 2),
             "Solde échanges (TWh)": round(ech["solde_mwh"] / 1_000_000, 2),
-            "Pointe max (MW)": round(float(pointe["puissance_max_mw"]), 0),
+            "Pointe max (MW)": round(vers_float(pointe["puissance_max_mw"]), 0),
         }
         for col in COLONNES_PRODUCTION:
             nom_court = col.replace(" (MW)", " (TWh)")
-            ligne[nom_court] = round(float((grp[col] * 0.5).sum()) / 1_000_000, 2)
+            ligne[nom_court] = round(
+                vers_float((grp[col] * 0.5).sum()) / 1_000_000,
+                2,
+            )
         lignes.append(ligne)
 
     return pd.DataFrame(lignes)
@@ -156,20 +157,21 @@ def construire_profil_horaire(df_sel: pd.DataFrame) -> pd.DataFrame:
         7: "Été (Juin-Août)",
         8: "Été (Juin-Août)",
     }
-    travail = df_sel[["Région", "Date", "Heure", "Ech. physiques (MW)"]].copy()
-    travail["Saison"] = travail["Date"].dt.month.map(saisons)
-    travail = travail.dropna(subset=["Saison"])
+    travail = pd.DataFrame(
+        df_sel.loc[:, ["Région", "Date", "Heure", "Ech. physiques (MW)"]]
+    ).copy()
+    travail["Saison"] = pd.to_datetime(travail["Date"]).dt.month.map(saisons)
+    travail = pd.DataFrame(travail.dropna(subset=["Saison"]))
     if travail.empty:
         return pd.DataFrame()
 
-    profil = (
-        travail.groupby(["Heure", "Région", "Saison"], observed=True)[
-            "Ech. physiques (MW)"
-        ]
-        .mean()
-        .reset_index()
-        .rename(columns={"Ech. physiques (MW)": "Solde moyen (MW)"})
-    )
+    profil = pd.DataFrame(
+        travail.groupby(
+            ["Heure", "Région", "Saison"],
+            observed=True,
+            as_index=False,
+        )["Ech. physiques (MW)"].mean()
+    ).rename(columns={"Ech. physiques (MW)": "Solde moyen (MW)"})
     profil["Région"] = profil["Région"].astype(str)
     profil["Heure_num"] = (
         profil["Heure"].str.slice(0, 2).astype(int)
@@ -180,9 +182,13 @@ def construire_profil_horaire(df_sel: pd.DataFrame) -> pd.DataFrame:
 
 # --- En-tête institutionnel DSFR ---
 afficher_entete_dsfr(
-    titre="Mix électrique régional — Qui produit, qui dépend ?",
+    titre=(
+        "Diagnostic du mix électrique francilien face à "
+        "Auvergne-Rhône-Alpes et l'Occitanie (2021–2026)"
+    ),
     sous_titre=(
-        "Production renouvelable et échanges électriques · RTE éCO2mix (2021–2026)"
+        "Restitution pour l'AREC Île-de-France · Couverture EnR, pointes de "
+        "consommation et échanges électriques (RTE éCO2mix & INSEE)"
     ),
     periode_label="Données officielles · 2021–2026",
 )
@@ -238,7 +244,7 @@ masque = (
     & (df["Date"] >= pd.Timestamp(debut))
     & (df["Date"] <= pd.Timestamp(fin))
 )
-selection = df[masque]
+selection = pd.DataFrame(df.loc[masque])
 
 if selection.empty:
     st.warning("Aucune donnée disponible pour cette sélection.")
@@ -274,8 +280,8 @@ solde_twh = echanges["solde_mwh"] / 1_000_000
 sens_solde = "↙ Importateur" if solde_twh > 0 else "↗ Exportateur"
 pointe = compute_peak_power(selection)
 
-pop_totale = float(
-    pop_df[pop_df["Région"].isin(regions_choisies)]["Population"].sum()
+pop_totale = vers_float(
+    pop_df.loc[pop_df["Région"].isin(regions_choisies), "Population"].sum()
 )
 conso_hab_an = (
     conso_mwh * (365.25 / max(nb_jours, 1)) / pop_totale
@@ -387,7 +393,7 @@ afficher_kpis_dsfr(
         },
         {
             "label": "Pointe maximale",
-            "valeur": f"{formater(float(pointe['puissance_max_mw']), 0)} MW",
+            "valeur": f"{formater(vers_float(pointe['puissance_max_mw']), 0)} MW",
             "badge": f"{pointe['region']} ({str(pointe['date_heure'])[:10]})",
             "variante": "info",
             "aide": "Puissance maximale appelée sur un pas demi-heure.",
@@ -402,15 +408,9 @@ afficher_kpis_dsfr(
                 "population INSEE 2021."
             ),
         },
-    ]
+    ],
+    legende="Synthèse cumulée des régions et de la période sélectionnées",
 )
-
-resume_global = {
-    "conso": f"{formater(conso_twh)} TWh",
-    "taux_enr": f"{formater(taux_enr, 1)} %",
-    "solde": f"{'+' if solde_twh > 0 else ''}{formater(solde_twh)} TWh",
-    "periode": f"{debut:%d/%m/%Y} → {fin:%d/%m/%Y}",
-}
 
 onglet_carte, onglet_enr, onglet_mix, onglet_profil, onglet_details = st.tabs(
     [
@@ -423,7 +423,11 @@ onglet_carte, onglet_enr, onglet_mix, onglet_profil, onglet_details = st.tabs(
 )
 
 with onglet_carte:
-    afficher_carte_flux_france(recap_df, regions_choisies, resume_global)
+    afficher_carte_flux_france(
+        recap_df,
+        regions_choisies,
+        f"{debut:%d/%m/%Y} → {fin:%d/%m/%Y}",
+    )
 
 # --- Vue 2 : Évolution temporelle mensuelle (TB-03 & TB-04) ---
 with onglet_enr:
@@ -640,17 +644,20 @@ with onglet_profil:
 # --- Vue 5 : Tableaux détaillés, FAQ & Limites (TB-05 & TB-07) ---
 with onglet_details:
     st.markdown("#### 1. Bilan consommation, renouvelables et échanges")
-    bilan_df = recap_df[
-        [
-            "Région",
-            "Population INSEE",
-            "Conso (TWh)",
-            "Conso (MWh/hab/an)",
-            "Taux EnR (%)",
-            "Solde échanges (TWh)",
-            "Pointe max (MW)",
+    bilan_df = pd.DataFrame(
+        recap_df.loc[
+            :,
+            [
+                "Région",
+                "Population INSEE",
+                "Conso (TWh)",
+                "Conso (MWh/hab/an)",
+                "Taux EnR (%)",
+                "Solde échanges (TWh)",
+                "Pointe max (MW)",
+            ],
         ]
-    ].rename(
+    ).rename(
         columns={
             "Population INSEE": "Population",
             "Conso (TWh)": "Consommation (TWh)",

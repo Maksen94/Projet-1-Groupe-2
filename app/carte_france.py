@@ -3,11 +3,11 @@
 import html
 import json
 import math
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
-from typing import TypedDict
+from typing import Protocol, TypedDict, cast
 
-import pandas as pd
 import streamlit as st
 
 from src.indicators import COLONNES_ENR, COLONNES_PRODUCTION
@@ -78,7 +78,13 @@ LIBELLES_FILIERES: dict[str, str] = {
 @lru_cache(maxsize=1)
 def _charger_regions_svg() -> dict[str, RegionSvg]:
     """Charge les tracés SVG et centroïdes des 13 régions métropolitaines."""
-    return json.loads(CHEMIN_REGIONS_SVG.read_text(encoding="utf-8"))
+    contenu = CHEMIN_REGIONS_SVG.read_text(encoding="utf-8")
+    decode = json.JSONDecoder().raw_decode
+    resultat: dict[str, RegionSvg] = {}
+    brut, _ = cast(tuple[object, int], decode(contenu.lstrip()))
+    if isinstance(brut, dict):
+        return cast(dict[str, RegionSvg], brut)
+    return resultat
 
 
 def _centre_region(
@@ -161,8 +167,56 @@ def _formater_fr(nombre: float, decimales: int = 1) -> str:
     return f"{nombre:,.{decimales}f}".replace(",", " ").replace(".", ",")
 
 
+class _ScalaireItem(Protocol):
+    def item(self) -> object: ...
+
+
+class TableauRecap(Protocol):
+    @property
+    def columns(self) -> object: ...
+
+    def itertuples(
+        self,
+        index: bool = ...,
+        name: str | None = ...,
+    ) -> Iterable[tuple[object, ...]]: ...
+
+
+def vers_float(valeur: object) -> float:
+    """Convertit proprement un scalaire (Python, NumPy ou Pandas) en float."""
+    if isinstance(valeur, (int, float, str)):
+        return float(valeur)
+    if hasattr(valeur, "item"):
+        brut = cast(_ScalaireItem, valeur).item()
+        if isinstance(brut, (int, float, str)):
+            return float(brut)
+    return 0.0
+
+
+def _indexer_recapitulatif(
+    recap_df: TableauRecap,
+) -> dict[str, dict[str, float]]:
+    """Indexe les colonnes numériques du récapitulatif régional par nom."""
+    colonnes_brutes = recap_df.columns
+    if not isinstance(colonnes_brutes, Iterable):
+        return {}
+    colonnes = [str(col) for col in colonnes_brutes]
+    if "Région" not in colonnes:
+        return {}
+    idx_reg = colonnes.index("Région")
+    par_region: dict[str, dict[str, float]] = {}
+    for tuple_ligne in recap_df.itertuples(index=False, name=None):
+        nom_reg = str(tuple_ligne[idx_reg])
+        valeurs: dict[str, float] = {}
+        for i, col in enumerate(colonnes):
+            if i != idx_reg:
+                valeurs[col] = vers_float(tuple_ligne[i])
+        par_region[nom_reg] = valeurs
+    return par_region
+
+
 def _extraire_filieres_region(
-    row: pd.Series,
+    row: dict[str, float],
     filieres_twh: list[str],
     enr_noms: set[str],
     prod_tot: float,
@@ -173,7 +227,7 @@ def _extraire_filieres_region(
     filieres: list[FiliereInfo] = []
     for col_twh in filieres_twh:
         nom_brut = col_twh.replace(" (TWh)", "")
-        val_twh = float(row[col_twh])
+        val_twh = vers_float(row.get(col_twh, 0.0))
         if val_twh <= 0:
             continue
         pct = round(val_twh / prod_tot * 100.0, 1)
@@ -198,13 +252,13 @@ def nom_fil_enr(nom_brut: str, enr_noms: set[str]) -> bool:
 
 
 def generer_html_carte_flux(
-    recap_df: pd.DataFrame,
+    recap_df: TableauRecap,
     regions_choisies: list[str],
-    resume_global: dict[str, str],
+    periode_label: str = "2021–2026",
 ) -> str:
     """Génère la carte interactive des 13 régions avec animations fluides."""
     regions_svg = _charger_regions_svg()
-    recap_idx = recap_df.set_index("Région")
+    recap_par_nom = _indexer_recapitulatif(recap_df)
     filieres_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_PRODUCTION]
     enr_twh = [c.replace(" (MW)", " (TWh)") for c in COLONNES_ENR]
     enr_noms = {c.replace(" (MW)", "") for c in COLONNES_ENR}
@@ -214,16 +268,18 @@ def generer_html_carte_flux(
     regions_json: dict[str, dict[str, object]] = {}
 
     for reg in regions_choisies:
-        if reg not in recap_idx.index:
-            continue
         nom_str = str(reg)
-        row = recap_idx.loc[reg]
-        prod_tot = float(row[filieres_twh].astype(float).sum())
-        prod_enr = float(row[enr_twh].astype(float).sum())
+        if nom_str not in recap_par_nom:
+            continue
+        row = recap_par_nom[nom_str]
+        prod_tot = sum(row.get(col, 0.0) for col in filieres_twh)
+        prod_enr = sum(row.get(col, 0.0) for col in enr_twh)
         prod_non_enr = max(0.0, prod_tot - prod_enr)
         part_enr_prod = (prod_enr / prod_tot * 100.0) if prod_tot > 0 else 0.0
         part_non_enr = max(0.0, 100.0 - part_enr_prod) if prod_tot > 0 else 0.0
-        solde = float(row["Solde échanges (TWh)"])
+        solde = row.get("Solde échanges (TWh)", 0.0)
+        conso_reg = row.get("Conso (TWh)", 0.0)
+        taux_enr_reg = row.get("Taux EnR (%)", 0.0)
         est_export = solde < 0
         signe = "" if est_export else "+"
         solde_str = f"{signe}{_formater_fr(solde, 1)} TWh"
@@ -232,8 +288,8 @@ def generer_html_carte_flux(
 
         entree: DonneeRegion = {
             "nom": nom_str,
-            "conso": float(row["Conso (TWh)"]),
-            "taux_enr": float(row["Taux EnR (%)"]),
+            "conso": conso_reg,
+            "taux_enr": taux_enr_reg,
             "part_enr_prod": part_enr_prod,
             "solde": solde,
         }
@@ -246,11 +302,11 @@ def generer_html_carte_flux(
             "est_export": est_export,
             "statut": "↗ Exportateur" if est_export else "↙ Importateur",
             "solde_str": solde_str,
-            "conso_str": f"{_formater_fr(float(row['Conso (TWh)']), 1)} TWh",
+            "conso_str": f"{_formater_fr(conso_reg, 1)} TWh",
             "prod_tot_str": f"{_formater_fr(prod_tot, 1)} TWh",
             "prod_enr_str": f"{_formater_fr(prod_enr, 1)} TWh",
             "prod_non_enr_str": f"{_formater_fr(prod_non_enr, 1)} TWh",
-            "taux_enr_str": f"{_formater_fr(float(row['Taux EnR (%)']), 1)} %",
+            "taux_enr_str": f"{_formater_fr(taux_enr_reg, 1)} %",
             "part_enr_prod_str": f"{_formater_fr(part_enr_prod, 0)} %",
             "part_non_enr_str": f"{_formater_fr(part_non_enr, 0)} %",
             "flux_dir": (
@@ -270,19 +326,48 @@ def generer_html_carte_flux(
         chemin_d = str(info["d"])
         nom_safe = html.escape(nom_reg)
         if nom_reg not in donnees_par_nom:
-            polygones_fond.append(
-                f'<path d="{chemin_d}" fill="#EEF2F7" stroke="#FFFFFF" '
-                'stroke-width="1.3" stroke-linejoin="round" />'
-            )
+            if nom_reg == "Corse":
+                cx, cy = info["centre"]
+                libelle_corse = "Corse — Hors périmètre éCO2mix continental"
+                polygones_fond.append(
+                    "".join(
+                        [
+                            '<g class="region-corse" ',
+                            f'aria-label="{libelle_corse}">',
+                            f"<title>{libelle_corse}</title>",
+                            f'<path d="{chemin_d}" fill="#D6DCE5" ',
+                            'stroke="#94A3B8" stroke-width="1.3" ',
+                            'stroke-dasharray="3 2" stroke-linejoin="round" />',
+                            f'<text x="{cx:.1f}" y="{float(cy) + 52:.1f}" ',
+                            'text-anchor="middle" font-size="8.2" ',
+                            'font-weight="600" fill="#5C6672">',
+                            "Corse · hors périmètre</text></g>",
+                        ]
+                    )
+                )
+            else:
+                polygones_fond.append(
+                    "".join(
+                        [
+                            f'<path d="{chemin_d}" fill="#EEF2F7" ',
+                            'stroke="#FFFFFF" stroke-width="1.3" ',
+                            'stroke-linejoin="round" />',
+                        ]
+                    )
+                )
             continue
         solde = donnees_par_nom[nom_reg]["solde"]
         est_export = solde < 0
         classe_poly = "region-poly--exp" if est_export else "region-poly--imp"
         polygones_actifs.append(
-            f'<g class="region-noeud" data-region="{nom_safe}" '
-            f'role="button" tabindex="0" aria-label="Zoomer sur {nom_safe}">'
-            f'<path d="{chemin_d}" class="region-poly {classe_poly}" />'
-            "</g>"
+            "".join(
+                [
+                    f'<g class="region-noeud" data-region="{nom_safe}" ',
+                    f'role="button" tabindex="0" aria-label="Zoomer sur {nom_safe}">',
+                    f'<path d="{chemin_d}" class="region-poly {classe_poly}" />',
+                    "</g>",
+                ]
+            )
         )
 
     # Flux animés avec 3 particules échelonnées
@@ -302,25 +387,35 @@ def generer_html_carte_flux(
 
         defs_chemins.append(f'<path id="{fid}" d="{chemin}" />')
         couches_flux.append(
-            f'<g class="flux-groupe" data-src="{src_nom}" data-dst="{dst_nom}">'
-            f'<path d="{chemin}" fill="none" stroke="{couleur}" '
-            f'stroke-opacity="0.18" stroke-width="{largeur + 4.0}" '
-            'stroke-linecap="round" />'
-            f'<path d="{chemin}" fill="none" stroke="{couleur}" '
-            f'stroke-width="{largeur}" stroke-dasharray="10 8" '
-            'marker-end="url(#fleche-principale)" class="flux-anime" />'
-            f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
-            f'<animateMotion dur="{duree_sec:.1f}s" repeatCount="indefinite">'
-            f'<mpath href="#{fid}" /></animateMotion></circle>'
-            f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
-            f'<animateMotion dur="{duree_sec:.1f}s" begin="{d1}" '
-            f'repeatCount="indefinite"><mpath href="#{fid}" /></animateMotion>'
-            "</circle>"
-            f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" stroke-width="2">'
-            f'<animateMotion dur="{duree_sec:.1f}s" begin="{d2}" '
-            f'repeatCount="indefinite"><mpath href="#{fid}" /></animateMotion>'
-            "</circle>"
-            "</g>"
+            "".join(
+                [
+                    f'<g class="flux-groupe" data-src="{src_nom}" ',
+                    f'data-dst="{dst_nom}">',
+                    f'<path d="{chemin}" fill="none" stroke="{couleur}" ',
+                    f'stroke-opacity="0.18" stroke-width="{largeur + 4.0}" ',
+                    'stroke-linecap="round" />',
+                    f'<path d="{chemin}" fill="none" stroke="{couleur}" ',
+                    f'stroke-width="{largeur}" stroke-dasharray="10 8" ',
+                    'marker-end="url(#fleche-principale)" class="flux-anime" />',
+                    f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" ',
+                    'stroke-width="2">',
+                    f'<animateMotion dur="{duree_sec:.1f}s" ',
+                    'repeatCount="indefinite">',
+                    f'<mpath href="#{fid}" /></animateMotion></circle>',
+                    f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" ',
+                    'stroke-width="2">',
+                    f'<animateMotion dur="{duree_sec:.1f}s" begin="{d1}" ',
+                    'repeatCount="indefinite"><mpath href="#',
+                    fid,
+                    '" /></animateMotion></circle>',
+                    f'<circle r="4.0" fill="#FFFFFF" stroke="{couleur}" ',
+                    'stroke-width="2">',
+                    f'<animateMotion dur="{duree_sec:.1f}s" begin="{d2}" ',
+                    'repeatCount="indefinite"><mpath href="#',
+                    fid,
+                    '" /></animateMotion></circle></g>',
+                ]
+            )
         )
 
     offsets_labels: dict[str, tuple[float, float]] = {
@@ -335,9 +430,9 @@ def generer_html_carte_flux(
         nom_safe = html.escape(nom)
         solde = reg["solde"]
         est_export = solde < 0
-        couleur = "#125B2E" if est_export else "#A61B00"
-        bordure = "#18753C" if est_export else "#C9191E"
-        fond_badge = "#D6FBE4" if est_export else "#FFE5E0"
+        couleur = "#005256" if est_export else "#8A3000"
+        bordure = "#006A6F" if est_export else "#B34000"
+        fond_badge = "#D5F5F3" if est_export else "#FFE8D6"
         signe = "" if est_export else "+"
         verbe = "Exporte" if est_export else "Importe"
         fleche = "↗" if est_export else "↙"
@@ -356,27 +451,33 @@ def generer_html_carte_flux(
         w_badge = largeur_box - 16.0
 
         etiquettes_actives.append(
-            f'<g class="region-noeud" data-region="{nom_safe}" '
-            f'role="button" tabindex="0" aria-label="Zoomer sur {nom_safe}">'
-            f'<circle cx="{px}" cy="{py}" r="14" fill="{bordure}" '
-            'fill-opacity="0.22" class="halo-pulsant" />'
-            f'<circle cx="{px}" cy="{py}" r="6.8" fill="{bordure}" '
-            'stroke="#FFFFFF" stroke-width="2.2" />'
-            f'<g transform="translate({lx:.1f}, {ly:.1f})" '
-            'filter="url(#ombre-label)">'
-            f'<rect x="{-largeur_box / 2:.1f}" y="-17" width="{largeur_box:.1f}" '
-            'height="35" rx="2" fill="#FFFFFF" stroke="#DDDDDD" '
-            'stroke-width="1" class="region-box" />'
-            f'<rect x="{-largeur_box / 2:.1f}" y="-17" width="4" height="35" '
-            f'fill="{bordure}" />'
-            f'<text x="2" y="-4" text-anchor="middle" font-size="10.5" '
-            f'font-weight="700" fill="#161616">{nom_safe}</text>'
-            f'<rect x="{-w_badge / 2:.1f}" y="1.5" width="{w_badge:.1f}" '
-            f'height="13.5" rx="2" fill="{fond_badge}" />'
-            f'<text x="0" y="11" text-anchor="middle" font-size="9.2" '
-            f'font-weight="700" fill="{couleur}">{html.escape(solde_label)}</text>'
-            "</g>"
-            "</g>"
+            "".join(
+                [
+                    f'<g class="region-noeud" data-region="{nom_safe}" ',
+                    f'role="button" tabindex="0" aria-label="Zoomer sur {nom_safe}">',
+                    f'<circle cx="{px}" cy="{py}" r="14" fill="{bordure}" ',
+                    'fill-opacity="0.22" class="halo-pulsant" />',
+                    f'<circle cx="{px}" cy="{py}" r="6.8" fill="{bordure}" ',
+                    'stroke="#FFFFFF" stroke-width="2.2" />',
+                    f'<g transform="translate({lx:.1f}, {ly:.1f})" ',
+                    'filter="url(#ombre-label)">',
+                    f'<rect x="{-largeur_box / 2:.1f}" y="-17" ',
+                    f'width="{largeur_box:.1f}" height="35" rx="2" ',
+                    'fill="#FFFFFF" stroke="#DDDDDD" stroke-width="1" ',
+                    'class="region-box" />',
+                    f'<rect x="{-largeur_box / 2:.1f}" y="-17" width="4" ',
+                    f'height="35" fill="{bordure}" />',
+                    '<text x="2" y="-4" text-anchor="middle" ',
+                    'font-size="10.5" font-weight="700" fill="#161616">',
+                    f"{nom_safe}</text>",
+                    f'<rect x="{-w_badge / 2:.1f}" y="1.5" ',
+                    f'width="{w_badge:.1f}" height="13.5" rx="2" ',
+                    f'fill="{fond_badge}" />',
+                    '<text x="0" y="11" text-anchor="middle" ',
+                    f'font-size="9.2" font-weight="700" fill="{couleur}">',
+                    f"{html.escape(solde_label)}</text></g></g>",
+                ]
+            )
         )
 
     cartes_droite: list[str] = []
@@ -391,23 +492,24 @@ def generer_html_carte_flux(
         enr_conso = _formater_fr(reg["taux_enr"], 1)
         enr_prod = _formater_fr(reg["part_enr_prod"], 0)
         cartes_droite.append(
-            f'<div class="reg-row" data-region="{nom}" role="button" tabindex="0">'
-            '<div class="reg-row__head">'
-            f'<span class="reg-row__name">{nom}</span>'
-            f'<span class="reg-badge {classe_badge}">{statut}</span>'
-            "</div>"
-            '<div class="reg-row__metrics">'
-            f'<span>Solde : <strong>{html.escape(solde_str)}</strong></span>'
-            f'<span>Conso en EnR : <strong>{enr_conso} %</strong></span>'
-            f'<span>Prod. en EnR : <strong>{enr_prod} %</strong></span>'
-            "</div>"
-            "</div>"
+            "".join(
+                [
+                    f'<div class="reg-row" data-region="{nom}" ',
+                    'role="button" tabindex="0">',
+                    '<div class="reg-row__head">',
+                    f'<span class="reg-row__name">{nom}</span>',
+                    f'<span class="reg-badge {classe_badge}">{statut}</span>',
+                    "</div>",
+                    '<div class="reg-row__metrics">',
+                    f"<span>Solde : <strong>{html.escape(solde_str)}</strong></span>",
+                    f"<span>Conso en EnR : <strong>{enr_conso} %</strong></span>",
+                    f"<span>Prod. en EnR : <strong>{enr_prod} %</strong></span>",
+                    "</div></div>",
+                ]
+            )
         )
 
-    conso_glob = html.escape(resume_global.get("conso", "-"))
-    enr_glob = html.escape(resume_global.get("taux_enr", "-"))
-    solde_glob = html.escape(resume_global.get("solde", "-"))
-    periode_glob = html.escape(resume_global.get("periode", "-"))
+    periode_glob = html.escape(periode_label)
     json_donnees = json.dumps(regions_json, ensure_ascii=False).replace("</", "<\\/")
 
     return f"""<!DOCTYPE html>
@@ -518,27 +620,27 @@ body {{
   transition: fill 0.22s ease, stroke-width 0.2s ease, filter 0.2s ease;
 }}
 .region-poly--exp {{
-  fill: #C8F7DC;
-  stroke: #18753C;
+  fill: #BCEBE8;
+  stroke: #006A6F;
   stroke-width: 1.8;
 }}
 .region-poly--imp {{
-  fill: #FDE2DC;
-  stroke: #C9191E;
+  fill: #FCD7BA;
+  stroke: #B34000;
   stroke-width: 1.8;
 }}
 .region-noeud:hover .region-poly--exp {{
-  fill: #A7F0C7;
+  fill: #98DFDA;
 }}
 .region-noeud:hover .region-poly--imp {{
-  fill: #FAC6BC;
+  fill: #F9C195;
 }}
 .region-noeud.noeud-actif .region-poly--exp {{
-  fill: #98ECC0;
+  fill: #84D6D0;
   stroke-width: 2.5;
 }}
 .region-noeud.noeud-actif .region-poly--imp {{
-  fill: #F7B7AA;
+  fill: #F5B27E;
   stroke-width: 2.5;
 }}
 .region-noeud:hover .region-box {{
@@ -560,12 +662,18 @@ body {{
 }}
 .carte-legende {{
   display: flex;
-  gap: 0.85rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   color: #3A3A3A;
   padding-top: 0.45rem;
   border-top: 1px solid #E5E7EB;
+}}
+.carte-legende-note {{
+  font-size: 0.71rem;
+  color: #555555;
+  line-height: 1.35;
+  margin: 0.32rem 0 0 0;
 }}
 .leg-item {{
   display: inline-flex;
@@ -613,41 +721,11 @@ body {{
   overflow-y: auto;
   padding-right: 2px;
 }}
-.global-box {{
-  border: 1px solid #DDDDDD;
-  border-left: 4px solid #000091;
-  background: #F5F5FE;
-  padding: 0.7rem 0.9rem;
-}}
-.global-box__title {{
-  font-size: 0.74rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: #000091;
-  margin: 0 0 0.4rem 0;
-}}
-.global-kpis {{
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-}}
-.global-kpi-val {{
-  font-size: 1.02rem;
-  font-weight: 800;
-  color: #161616;
-  font-variant-numeric: tabular-nums;
-}}
-.global-kpi-lbl {{
-  font-size: 0.69rem;
-  color: #666666;
-  font-weight: 600;
-}}
 .reg-list {{
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  max-height: 235px;
+  max-height: 255px;
   overflow-y: auto;
   padding-right: 3px;
 }}
@@ -689,14 +767,14 @@ body {{
   white-space: nowrap;
 }}
 .badge-exp {{
-  background: #D6FBE4;
-  color: #125B2E;
-  border: 1px solid #18753C;
+  background: #D5F5F3;
+  color: #005256;
+  border: 1px solid #006A6F;
 }}
 .badge-imp {{
-  background: #FFE5E0;
-  color: #A61B00;
-  border: 1px solid #C9191E;
+  background: #FFE8D6;
+  color: #8A3000;
+  border: 1px solid #B34000;
 }}
 .reg-row__metrics {{
   display: flex;
@@ -816,7 +894,7 @@ body {{
                 title="Dézoomer">&minus;</button>
         <button type="button" class="zoom-btn" id="btn-zoom-reset">Vue France</button>
       </div>
-      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="460"
+      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="440"
            xmlns="http://www.w3.org/2000/svg" role="img"
            aria-label="Carte interactive des 13 régions et flux électriques">
         <defs>
@@ -844,36 +922,26 @@ body {{
     </div>
     <div class="carte-legende">
       <span class="leg-item">
-        <span class="leg-dot" style="background:#18753C;"></span>
+        <span class="leg-dot" style="background:#006A6F;"></span>
         ↗ Exportateur (produit plus qu'il ne consomme)
       </span>
       <span class="leg-item">
-        <span class="leg-dot" style="background:#C9191E;"></span>
+        <span class="leg-dot" style="background:#B34000;"></span>
         ↙ Importateur (reçoit de l'électricité)
       </span>
       <span class="leg-item">
         <span class="leg-dot" style="background:#000091;"></span>Flux animé
       </span>
+      <span class="leg-item">
+        <span class="leg-dot" style="background:#D6DCE5;border:1px dashed #94A3B8;"></span>
+        Corse — Hors périmètre éCO2mix continental
+      </span>
     </div>
+    <p class="carte-legende-note">
+      Flux schématiques issus des soldes physiques nets RTE (hors échanges bilatéraux région à région).
+    </p>
   </div>
   <div class="synthese-panel">
-    <div class="global-box">
-      <p class="global-box__title">Synthèse du périmètre actif</p>
-      <div class="global-kpis">
-        <div>
-          <div class="global-kpi-val">{conso_glob}</div>
-          <div class="global-kpi-lbl">Consommation</div>
-        </div>
-        <div>
-          <div class="global-kpi-val">{enr_glob}</div>
-          <div class="global-kpi-lbl">Conso en EnR</div>
-        </div>
-        <div>
-          <div class="global-kpi-val">{solde_glob}</div>
-          <div class="global-kpi-lbl">Solde échanges</div>
-        </div>
-      </div>
-    </div>
     <div class="reg-list">
       {"".join(cartes_droite)}
     </div>
@@ -892,10 +960,6 @@ body {{
         <p class="detail-flux" id="det-flux"></p>
       </div>
     </div>
-    <p class="note-flux">
-      Flux schématiques tracés à partir des soldes physiques nets (RTE éCO2mix) ;
-      la source publique ne publie pas les échanges bilatéraux région à région.
-    </p>
   </div>
 </div>
 <script>
@@ -1100,10 +1164,14 @@ body {{
 
 
 def afficher_carte_flux_france(
-    recap_df: pd.DataFrame,
+    recap_df: TableauRecap,
     regions_choisies: list[str],
-    resume_global: dict[str, str],
+    periode_label: str = "2021–2026",
 ) -> None:
     """Intègre la carte interactive animée des flux dans Streamlit."""
-    html_carte = generer_html_carte_flux(recap_df, regions_choisies, resume_global)
-    st.iframe(html_carte, width="stretch", height=650)
+    html_carte = generer_html_carte_flux(
+        recap_df,
+        regions_choisies,
+        periode_label,
+    )
+    _ = st.iframe(html_carte, width="stretch", height=650)

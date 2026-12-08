@@ -146,12 +146,18 @@ html, body, [class*="css"], .stApp {{
 }}
 
 header[data-testid="stHeader"] {{
-    background: transparent !important;
-    height: 2.6rem;
+    background-color: #FFFFFF !important;
+    background-image: none !important;
+    backdrop-filter: none !important;
+    height: 2.75rem !important;
+    min-height: 2.75rem !important;
+    border-bottom: 1px solid #ECECEC;
 }}
 
+section[data-testid="stMain"] .block-container,
+.stMainBlockContainer,
 .block-container {{
-    padding-top: 2.85rem !important;
+    padding-top: 3.75rem !important;
     padding-bottom: 2.5rem;
     max-width: 1280px;
 }}
@@ -209,8 +215,11 @@ header[data-testid="stHeader"] {{
     border-top: 4px solid {BLEU_FRANCE};
     border-bottom: 1px solid {BORDURE_GRISE};
     box-shadow: 0 4px 12px rgba(0, 0, 18, 0.06);
-    padding: 0.95rem 1.5rem;
+    padding: 0.9rem 1.4rem;
+    margin-top: 0.25rem;
     margin-bottom: 0.75rem;
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -222,7 +231,7 @@ header[data-testid="stHeader"] {{
     display: flex;
     align-items: center;
     gap: 1.25rem;
-    flex: 1 1 480px;
+    flex: 1 1 520px;
 }}
 
 .fr-header__separator {{
@@ -233,9 +242,9 @@ header[data-testid="stHeader"] {{
 
 .fr-header__service-title {{
     margin: 0;
-    font-size: 1.48rem;
+    font-size: 1.24rem;
     font-weight: 800;
-    line-height: 1.2;
+    line-height: 1.28;
     color: {TEXTE_TITRE};
 }}
 
@@ -488,6 +497,13 @@ header[data-testid="stHeader"] {{
 }}
 
 /* Grille KPI DSFR (5 tuiles) */
+.fr-kpi-caption {{
+    font-size: 0.78rem;
+    color: {TEXTE_SECONDAIRE};
+    margin: 0 0 0.45rem 0;
+    font-weight: 500;
+}}
+
 .fr-kpi-grid {{
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -566,15 +582,15 @@ header[data-testid="stHeader"] {{
 }}
 
 .fr-badge-success {{
-    background-color: #D6FBE4;
-    color: #125B2E;
-    border: 1px solid #18753C;
+    background-color: #D5F5F3;
+    color: #005256;
+    border: 1px solid #006A6F;
 }}
 
 .fr-badge-warning {{
-    background-color: #FFE5E0;
-    color: #A61B00;
-    border: 1px solid #C9191E;
+    background-color: #FFE8D6;
+    color: #8A3000;
+    border: 1px solid #B34000;
 }}
 
 /* Onglets Streamlit -> style DSFR */
@@ -807,7 +823,7 @@ header[data-testid="stHeader"] {{
 }}
 </style>
 """
-    st.markdown(_compacter_html(css), unsafe_allow_html=True)
+    _ = st.markdown(_compacter_html(css), unsafe_allow_html=True)
 
 
 def afficher_entete_dsfr(
@@ -843,7 +859,7 @@ Accueil &rsaquo; Transition énergétique &rsaquo;
 <strong>Observatoire régional du mix électrique</strong>
 </nav>
 """
-    st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
+    _ = st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
 
 
 def afficher_bandeau_perimetre(
@@ -868,7 +884,7 @@ def afficher_bandeau_perimetre(
 </div>
 </div>
 """
-    st.markdown(_compacter_html(bandeau_html), unsafe_allow_html=True)
+    _ = st.markdown(_compacter_html(bandeau_html), unsafe_allow_html=True)
 
 
 def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
@@ -925,37 +941,48 @@ def afficher_fiches_regions_dsfr(fiches: list[dict[str, str]]) -> None:
             ("Pointe max", fiche.get("pointe", "-")),
         ]
         stats_html = "".join(
-            f'<div><div class="fr-region-stat-label">{html.escape(k)}</div>'
-            f'<div class="fr-region-stat-value">{html.escape(v)}</div></div>'
+            "".join(
+                [
+                    f'<div><div class="fr-region-stat-label">{html.escape(k)}</div>',
+                    f'<div class="fr-region-stat-value">{html.escape(v)}</div></div>',
+                ]
+            )
             for k, v in stats
         )
         cartes_html.append(
-            '<details class="fr-region-accordion">'
-            '<summary class="fr-region-summary">'
-            f'<div class="fr-region-summary__top">{entete_region}{CHEVRON_SVG}</div>'
-            '<div class="fr-region-summary__bottom">'
-            f'<span class="fr-region-label">{nom_safe}</span>'
-            f'<span class="fr-badge fr-badge-{variante}">{sens_safe}</span>'
-            "</div>"
-            "</summary>"
-            '<div class="fr-region-body">'
-            f'<p class="fr-region-body__title">{nom_safe}</p>'
-            f'<p class="fr-region-body__sub">{resume_prod_safe}</p>'
-            f'<p class="fr-region-desc">{desc_safe}</p>'
-            f'<div class="fr-region-stats">{stats_html}</div>'
-            "</div>"
-            "</details>"
+            "".join(
+                [
+                    '<details class="fr-region-accordion">',
+                    '<summary class="fr-region-summary">',
+                    f'<div class="fr-region-summary__top">{entete_region}{CHEVRON_SVG}</div>',
+                    '<div class="fr-region-summary__bottom">',
+                    f'<span class="fr-region-label">{nom_safe}</span>',
+                    f'<span class="fr-badge fr-badge-{variante}">{sens_safe}</span>',
+                    "</div>",
+                    "</summary>",
+                    '<div class="fr-region-body">',
+                    f'<p class="fr-region-body__title">{nom_safe}</p>',
+                    f'<p class="fr-region-body__sub">{resume_prod_safe}</p>',
+                    f'<p class="fr-region-desc">{desc_safe}</p>',
+                    f'<div class="fr-region-stats">{stats_html}</div>',
+                    "</div>",
+                    "</details>",
+                ]
+            )
         )
 
-    st.markdown(
+    _ = st.markdown(
         _compacter_html(f'<div class="fr-regions-grid">{"".join(cartes_html)}</div>'),
         unsafe_allow_html=True,
     )
 
 
-def afficher_kpis_dsfr(cartes: list[dict[str, str]]) -> None:
+def afficher_kpis_dsfr(
+    cartes: list[dict[str, str]],
+    legende: str = "",
+) -> None:
     """Affiche la grille de tuiles KPI au format DSFR."""
-    tuiles = []
+    tuiles: list[str] = []
     for carte in cartes:
         label = html.escape(carte.get("label", ""))
         valeur = html.escape(carte.get("valeur", ""))
@@ -970,14 +997,23 @@ def afficher_kpis_dsfr(cartes: list[dict[str, str]]) -> None:
             else ""
         )
         tuiles.append(
-            f'<div class="fr-kpi-card" title="{infobulle}">'
-            f'<div><div class="fr-kpi-card__label">{label}</div>'
-            f'<div class="fr-kpi-card__value">{valeur}</div></div>'
-            f"{badge_html}"
-            "</div>"
+            "".join(
+                [
+                    f'<div class="fr-kpi-card" title="{infobulle}">',
+                    f'<div><div class="fr-kpi-card__label">{label}</div>',
+                    f'<div class="fr-kpi-card__value">{valeur}</div></div>',
+                    f"{badge_html}",
+                    "</div>",
+                ]
+            )
         )
-    st.markdown(
-        _compacter_html(f'<div class="fr-kpi-grid">{"".join(tuiles)}</div>'),
+    legende_html = (
+        f'<p class="fr-kpi-caption">{html.escape(legende)}</p>' if legende else ""
+    )
+    _ = st.markdown(
+        _compacter_html(
+            f'{legende_html}<div class="fr-kpi-grid">{"".join(tuiles)}</div>'
+        ),
         unsafe_allow_html=True,
     )
 
@@ -991,26 +1027,30 @@ def afficher_callout_dsfr(titre: str, contenu_html: str) -> None:
 <div class="fr-callout__body">{contenu_html}</div>
 </div>
 """
-    st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
+    _ = st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
 
 
 def afficher_faq_dsfr(titre: str, questions: list[tuple[str, str]]) -> None:
     """Affiche un accordéon mini-FAQ au format DSFR."""
     titre_safe = html.escape(titre)
     items_html = "".join(
-        '<details class="fr-faq-item">'
-        '<summary class="fr-faq-question">'
-        f'<span>{html.escape(q)}</span>{CHEVRON_SVG}'
-        "</summary>"
-        f'<div class="fr-faq-answer">{r}</div>'
-        "</details>"
+        "".join(
+            [
+                '<details class="fr-faq-item">',
+                '<summary class="fr-faq-question">',
+                f"<span>{html.escape(q)}</span>{CHEVRON_SVG}",
+                "</summary>",
+                f'<div class="fr-faq-answer">{r}</div>',
+                "</details>",
+            ]
+        )
         for q, r in questions
     )
     bloc_html = f"""
 <p class="fr-faq__heading">{titre_safe}</p>
 <div class="fr-faq">{items_html}</div>
 """
-    st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
+    _ = st.markdown(_compacter_html(bloc_html), unsafe_allow_html=True)
 
 
 def afficher_pied_de_page_dsfr(date_max_str: str) -> None:
@@ -1034,12 +1074,12 @@ Dernière date disponible dans les données : <strong>{date_safe}</strong>
 </div>
 </footer>
 """
-    st.markdown(_compacter_html(footer_html), unsafe_allow_html=True)
+    _ = st.markdown(_compacter_html(footer_html), unsafe_allow_html=True)
 
 
 def configurer_altair_dsfr(
-    chart: alt.Chart | alt.LayerChart,
-) -> alt.Chart | alt.LayerChart:
+    chart: alt.Chart | alt.LayerChart | alt.FacetChart,
+) -> alt.Chart | alt.LayerChart | alt.FacetChart:
     """Applique la typographie, les marges, les axes et les titres DSFR."""
     return (
         chart.properties(
