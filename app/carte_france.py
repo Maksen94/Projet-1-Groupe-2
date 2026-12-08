@@ -10,6 +10,15 @@ from typing import Protocol, TypedDict, cast
 
 import streamlit as st
 
+from app.dsfr_theme import (
+    COULEUR_EXPORT,
+    COULEUR_IMPORT,
+    COULEURS_REGIONS,
+    COULEURS_REGIONS_FALLBACK,
+)
+from app.dsfr_theme import (
+    COULEURS_FILIERES as PALETTE_FILIERES_DSFR,
+)
 from src.indicators import COLONNES_ENR, COLONNES_PRODUCTION
 
 CHEMIN_REGIONS_SVG = (
@@ -58,12 +67,12 @@ class FluxInfo(TypedDict):
     principal: bool
 
 COULEURS_FILIERES: dict[str, str] = {
-    "Hydraulique": "#18753C",
-    "Eolien": "#009081",
-    "Solaire": "#D9822B",
-    "Bioénergies": "#5C8D3E",
-    "Nucléaire": "#000091",
-    "Thermique": "#7F8C8D",
+    "Hydraulique": PALETTE_FILIERES_DSFR["Hydraulique"],
+    "Eolien": PALETTE_FILIERES_DSFR["Éolien"],
+    "Solaire": PALETTE_FILIERES_DSFR["Solaire"],
+    "Bioénergies": PALETTE_FILIERES_DSFR["Bioénergies"],
+    "Nucléaire": PALETTE_FILIERES_DSFR["Nucléaire"],
+    "Thermique": PALETTE_FILIERES_DSFR["Thermique"],
 }
 LIBELLES_FILIERES: dict[str, str] = {
     "Hydraulique": "Hydraulique (barrages)",
@@ -430,9 +439,9 @@ def generer_html_carte_flux(
         nom_safe = html.escape(nom)
         solde = reg["solde"]
         est_export = solde < 0
-        couleur = "#005256" if est_export else "#8A3000"
-        bordure = "#006A6F" if est_export else "#B34000"
-        fond_badge = "#D5F5F3" if est_export else "#FFE8D6"
+        couleur = "#005A50" if est_export else "#8A3000"
+        bordure = COULEUR_EXPORT if est_export else COULEUR_IMPORT
+        fond_badge = "#D6F5F1" if est_export else "#FFE8D6"
         signe = "" if est_export else "+"
         verbe = "Exporte" if est_export else "Importe"
         fleche = "↗" if est_export else "↙"
@@ -480,31 +489,35 @@ def generer_html_carte_flux(
             )
         )
 
-    cartes_droite: list[str] = []
+    boutons_regions: list[str] = []
+    idx_fallback = 0
     for reg in donnees_regions:
-        nom = html.escape(reg["nom"])
+        nom_brut = reg["nom"]
+        nom = html.escape(nom_brut)
+        if nom_brut in COULEURS_REGIONS:
+            pastille = COULEURS_REGIONS[nom_brut]
+        else:
+            pastille = COULEURS_REGIONS_FALLBACK[
+                idx_fallback % len(COULEURS_REGIONS_FALLBACK)
+            ]
+            idx_fallback += 1
         solde = reg["solde"]
         est_export = solde < 0
         classe_badge = "badge-exp" if est_export else "badge-imp"
         statut = "↗ Exportateur" if est_export else "↙ Importateur"
         signe = "" if est_export else "+"
         solde_str = f"{signe}{_formater_fr(solde, 1)} TWh"
-        enr_conso = _formater_fr(reg["taux_enr"], 1)
-        enr_prod = _formater_fr(reg["part_enr_prod"], 0)
-        cartes_droite.append(
+        boutons_regions.append(
             "".join(
                 [
-                    f'<div class="reg-row" data-region="{nom}" ',
-                    'role="button" tabindex="0">',
-                    '<div class="reg-row__head">',
-                    f'<span class="reg-row__name">{nom}</span>',
-                    f'<span class="reg-badge {classe_badge}">{statut}</span>',
-                    "</div>",
-                    '<div class="reg-row__metrics">',
-                    f"<span>Solde : <strong>{html.escape(solde_str)}</strong></span>",
-                    f"<span>Conso en EnR : <strong>{enr_conso} %</strong></span>",
-                    f"<span>Prod. en EnR : <strong>{enr_prod} %</strong></span>",
-                    "</div></div>",
+                    '<button type="button" class="region-btn" ',
+                    f'data-region="{nom}">',
+                    '<span class="region-btn__dot" ',
+                    f'style="background:{pastille};"></span>',
+                    f'<span class="region-btn__name">{nom}</span>',
+                    f'<span class="reg-badge {classe_badge}">',
+                    f"{statut} ({html.escape(solde_str)})</span>",
+                    "</button>",
                 ]
             )
         )
@@ -525,25 +538,18 @@ body {{
   color: #161616;
   background: #FFFFFF;
 }}
-.carte-layout {{
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 1.15rem;
-  align-items: start;
-}}
-@media (max-width: 860px) {{
-  .carte-layout {{
-    grid-template-columns: 1fr;
-  }}
+.carte-shell {{
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
 }}
 .carte-panel {{
   border: 1px solid #DDDDDD;
   border-top: 3px solid #000091;
   background: #FAFBFF;
-  padding: 0.75rem 0.9rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  width: 100%;
 }}
 .carte-titre {{
   font-size: 0.95rem;
@@ -620,27 +626,27 @@ body {{
   transition: fill 0.22s ease, stroke-width 0.2s ease, filter 0.2s ease;
 }}
 .region-poly--exp {{
-  fill: #BCEBE8;
-  stroke: #006A6F;
+  fill: #BCEAE5;
+  stroke: #00897B;
   stroke-width: 1.8;
 }}
 .region-poly--imp {{
-  fill: #FCD7BA;
-  stroke: #B34000;
+  fill: #FAD7BF;
+  stroke: #C94A00;
   stroke-width: 1.8;
 }}
 .region-noeud:hover .region-poly--exp {{
-  fill: #98DFDA;
+  fill: #9ADCD5;
 }}
 .region-noeud:hover .region-poly--imp {{
-  fill: #F9C195;
+  fill: #F6C09C;
 }}
 .region-noeud.noeud-actif .region-poly--exp {{
-  fill: #84D6D0;
+  fill: #7ECFC7;
   stroke-width: 2.5;
 }}
 .region-noeud.noeud-actif .region-poly--imp {{
-  fill: #F5B27E;
+  fill: #F0AB7C;
   stroke-width: 2.5;
 }}
 .region-noeud:hover .region-box {{
@@ -713,50 +719,45 @@ body {{
     transform: translateY(0);
   }}
 }}
-.synthese-panel {{
+.region-bar {{
   display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  max-height: 625px;
-  overflow-y: auto;
-  padding-right: 2px;
-}}
-.reg-list {{
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  max-height: 255px;
-  overflow-y: auto;
-  padding-right: 3px;
-}}
-.reg-row {{
-  border: 1px solid #DDDDDD;
-  background: #FFFFFF;
-  padding: 0.55rem 0.8rem;
-  cursor: pointer;
-  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
-}}
-.reg-row:hover {{
-  background: #F5F5FE;
-  border-color: #000091;
-  transform: translateX(2px);
-}}
-.reg-row.reg-row--active {{
-  border-color: #000091;
-  border-left: 4px solid #000091;
-  background: #F5F5FE;
-}}
-.reg-row__head {{
-  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.25rem;
 }}
-.reg-row__name {{
-  font-size: 0.88rem;
+.region-btn {{
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 0.85rem;
+  background: #FFFFFF;
+  border: 1px solid #DDDDDD;
+  border-bottom: 2px solid #CCCCCC;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.84rem;
   font-weight: 700;
   color: #161616;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}}
+.region-btn:hover {{
+  background: #F5F5FE;
+  border-color: #000091;
+  transform: translateY(-1px);
+}}
+.region-btn.region-btn--active {{
+  background: #F5F5FE;
+  border-color: #000091;
+  border-bottom: 3px solid #000091;
+}}
+.region-btn__dot {{
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}}
+.region-btn__name {{
+  white-space: nowrap;
 }}
 .reg-badge {{
   font-size: 0.68rem;
@@ -767,31 +768,23 @@ body {{
   white-space: nowrap;
 }}
 .badge-exp {{
-  background: #D5F5F3;
-  color: #005256;
-  border: 1px solid #006A6F;
+  background: #D6F5F1;
+  color: #005A50;
+  border: 1px solid #00897B;
 }}
 .badge-imp {{
   background: #FFE8D6;
   color: #8A3000;
-  border: 1px solid #B34000;
-}}
-.reg-row__metrics {{
-  display: flex;
-  gap: 0.8rem;
-  flex-wrap: wrap;
-  font-size: 0.76rem;
-  color: #3A3A3A;
-  font-variant-numeric: tabular-nums;
+  border: 1px solid #C94A00;
 }}
 .detail-region {{
   border: 1px solid #DDDDDD;
   border-left: 4px solid #000091;
   background: #FFFFFF;
-  padding: 0.7rem 0.85rem;
+  padding: 0.8rem 1rem;
 }}
 .detail-placeholder {{
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: #666666;
   margin: 0;
 }}
@@ -810,24 +803,29 @@ body {{
   margin-bottom: 0.25rem;
 }}
 .detail-title {{
-  font-size: 0.94rem;
+  font-size: 0.96rem;
   font-weight: 800;
   color: #161616;
   margin: 0;
 }}
 .detail-meta {{
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   color: #3A3A3A;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.6rem;
   font-variant-numeric: tabular-nums;
 }}
+.detail-groups-grid {{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.85rem;
+}}
 .group-heading {{
-  font-size: 0.71rem;
+  font-size: 0.72rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.02em;
   color: #000091;
-  margin: 0.45rem 0 0.28rem 0;
+  margin: 0.2rem 0 0.35rem 0;
   display: flex;
   justify-content: space-between;
 }}
@@ -835,8 +833,8 @@ body {{
   color: #3A3A3A;
 }}
 .bar-row {{
-  font-size: 0.74rem;
-  margin-bottom: 0.28rem;
+  font-size: 0.76rem;
+  margin-bottom: 0.32rem;
 }}
 .bar-top {{
   display: flex;
@@ -847,38 +845,32 @@ body {{
 }}
 .bar-track {{
   width: 100%;
-  height: 6px;
+  height: 7px;
   background: #EEEEEE;
   overflow: hidden;
 }}
 .bar-fill {{
   width: 0%;
-  height: 6px;
+  height: 7px;
   transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 .detail-flux {{
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   color: #000091;
   font-weight: 600;
-  margin: 0.45rem 0 0 0;
-  padding-top: 0.35rem;
+  margin: 0.55rem 0 0 0;
+  padding-top: 0.4rem;
   border-top: 1px solid #EEEEEE;
-}}
-.note-flux {{
-  font-size: 0.71rem;
-  color: #666666;
-  line-height: 1.35;
-  margin: 0;
 }}
 </style>
 </head>
 <body>
-<div class="carte-layout">
+<div class="carte-shell">
   <div class="carte-panel">
     <div>
       <p class="carte-titre">Flux électriques nets entre régions ({periode_glob})</p>
       <p class="carte-indice">
-        Cliquez sur une région (carte ou liste) pour zoomer et voir ses énergies.
+        Cliquez sur une région (sur la carte ou les boutons ci-dessous) pour zoomer et dérouler son mix.
       </p>
     </div>
     <div class="carte-stage">
@@ -894,7 +886,7 @@ body {{
                 title="Dézoomer">&minus;</button>
         <button type="button" class="zoom-btn" id="btn-zoom-reset">Vue France</button>
       </div>
-      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="440"
+      <svg id="carte-svg" viewBox="0 0 560 540" width="100%" height="470"
            xmlns="http://www.w3.org/2000/svg" role="img"
            aria-label="Carte interactive des 13 régions et flux électriques">
         <defs>
@@ -922,11 +914,11 @@ body {{
     </div>
     <div class="carte-legende">
       <span class="leg-item">
-        <span class="leg-dot" style="background:#006A6F;"></span>
+        <span class="leg-dot" style="background:#00897B;"></span>
         ↗ Exportateur (produit plus qu'il ne consomme)
       </span>
       <span class="leg-item">
-        <span class="leg-dot" style="background:#B34000;"></span>
+        <span class="leg-dot" style="background:#C94A00;"></span>
         ↙ Importateur (reçoit de l'électricité)
       </span>
       <span class="leg-item">
@@ -941,24 +933,22 @@ body {{
       Flux schématiques issus des soldes physiques nets RTE (hors échanges bilatéraux région à région).
     </p>
   </div>
-  <div class="synthese-panel">
-    <div class="reg-list">
-      {"".join(cartes_droite)}
-    </div>
-    <div class="detail-region" id="detail-region" aria-live="polite">
-      <p class="detail-placeholder" id="detail-placeholder">
-        Cliquez sur une région pour afficher le détail de sa production
-        (énergies renouvelables vs nucléaire / thermique).
-      </p>
-      <div class="detail-content" id="detail-content">
-        <div class="detail-head">
-          <p class="detail-title" id="det-title"></p>
-          <span class="reg-badge" id="det-badge"></span>
-        </div>
-        <div class="detail-meta" id="det-meta"></div>
-        <div id="det-groups"></div>
-        <p class="detail-flux" id="det-flux"></p>
+  <div class="region-bar" role="group" aria-label="Sélection rapide des régions">
+    {"".join(boutons_regions)}
+  </div>
+  <div class="detail-region" id="detail-region" aria-live="polite">
+    <p class="detail-placeholder" id="detail-placeholder">
+      Cliquez sur une région (carte ou bouton ci-dessus) pour dérouler son mix de production
+      (énergies renouvelables vs nucléaire / thermique).
+    </p>
+    <div class="detail-content" id="detail-content">
+      <div class="detail-head">
+        <p class="detail-title" id="det-title"></p>
+        <span class="reg-badge" id="det-badge"></span>
       </div>
+      <div class="detail-meta" id="det-meta"></div>
+      <div id="det-groups" class="detail-groups-grid"></div>
+      <p class="detail-flux" id="det-flux"></p>
     </div>
   </div>
 </div>
@@ -1027,13 +1017,14 @@ body {{
     document.querySelectorAll(".region-noeud").forEach((n) => {{
       n.classList.toggle("noeud-actif", n.dataset.region === nom);
     }});
-    document.querySelectorAll(".reg-row").forEach((r) => {{
-      r.classList.toggle("reg-row--active", r.dataset.region === nom);
+    document.querySelectorAll(".region-btn").forEach((r) => {{
+      r.classList.toggle("region-btn--active", r.dataset.region === nom);
     }});
   }}
 
   function ajouterGroupe(titre, totalTxt, items, estNonEnr) {{
     if (!items.length) return [];
+    const col = document.createElement("div");
     const head = document.createElement("div");
     head.className = "group-heading" + (estNonEnr ? " group-heading--non-enr" : "");
     const tSpan = document.createElement("span");
@@ -1041,7 +1032,7 @@ body {{
     const vSpan = document.createElement("span");
     vSpan.textContent = totalTxt;
     head.append(tSpan, vSpan);
-    detGroups.append(head);
+    col.append(head);
 
     const barres = [];
     items.forEach((f) => {{
@@ -1065,9 +1056,10 @@ body {{
       track.append(fill);
 
       row.append(top, track);
-      detGroups.append(row);
+      col.append(row);
       barres.push(fill);
     }});
+    detGroups.append(col);
     return barres;
   }}
 
@@ -1135,7 +1127,7 @@ body {{
     afficherDetail(d);
   }}
 
-  document.querySelectorAll(".region-noeud, .reg-row").forEach((el) => {{
+  document.querySelectorAll(".region-noeud, .region-btn").forEach((el) => {{
     el.addEventListener("click", () => selectionnerRegion(el.dataset.region));
     el.addEventListener("keydown", (ev) => {{
       if (ev.key === "Enter" || ev.key === " ") {{
@@ -1174,4 +1166,4 @@ def afficher_carte_flux_france(
         regions_choisies,
         periode_label,
     )
-    _ = st.iframe(html_carte, width="stretch", height=650)
+    _ = st.iframe(html_carte, width="stretch", height=780)

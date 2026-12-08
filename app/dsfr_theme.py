@@ -1,4 +1,5 @@
 """Composants et styles DSFR (Système de Design de l'État) hors-ligne."""
+# pyright: reportUnknownMemberType=false
 
 import base64
 import html
@@ -18,6 +19,63 @@ TEXTE_COURANT = "#3A3A3A"
 TEXTE_SECONDAIRE = "#666666"
 FOND_ALT = "#F6F6F6"
 BORDURE_GRISE = "#DDDDDD"
+
+COULEURS_REGIONS: dict[str, str] = {
+    "Île-de-France": "#000091",
+    "Auvergne-Rhône-Alpes": "#00897B",
+    "Occitanie": "#D55E00",
+}
+COULEURS_REGIONS_FALLBACK: list[str] = [
+    "#CC79A7",
+    "#E69F00",
+    "#56B4E9",
+    "#666666",
+    "#332288",
+    "#882255",
+    "#44AA99",
+    "#999933",
+    "#AA4499",
+    "#117733",
+]
+COULEURS_FILIERES: dict[str, str] = {
+    "Nucléaire": "#4B3F72",
+    "Hydraulique": "#0072B2",
+    "Éolien": "#009E73",
+    "Solaire": "#E69F00",
+    "Bioénergies": "#8C564B",
+    "Thermique": "#D55E00",
+}
+ORDRE_FILIERES: list[str] = [
+    "Nucléaire",
+    "Hydraulique",
+    "Éolien",
+    "Solaire",
+    "Bioénergies",
+    "Thermique",
+]
+COULEUR_EXPORT = "#00897B"
+COULEUR_IMPORT = "#C94A00"
+
+
+def couleurs_pour_regions(regions: list[str]) -> tuple[list[str], list[str]]:
+    """Retourne (domaine, palette) accessible et cohérent pour une liste de régions."""
+    domaine: list[str] = []
+    palette: list[str] = []
+    idx_fallback = 0
+    for region in regions:
+        if region in domaine:
+            continue
+        domaine.append(region)
+        if region in COULEURS_REGIONS:
+            palette.append(COULEURS_REGIONS[region])
+        else:
+            palette.append(
+                COULEURS_REGIONS_FALLBACK[
+                    idx_fallback % len(COULEURS_REGIONS_FALLBACK)
+                ]
+            )
+            idx_fallback += 1
+    return domaine, palette
 
 POLICE_DSFR = (
     '"Marianne", "Segoe UI", -apple-system, BlinkMacSystemFont, '
@@ -582,15 +640,15 @@ section[data-testid="stMain"] .block-container,
 }}
 
 .fr-badge-success {{
-    background-color: #D5F5F3;
-    color: #005256;
-    border: 1px solid #006A6F;
+    background-color: #D6F5F1;
+    color: #005A50;
+    border: 1px solid {COULEUR_EXPORT};
 }}
 
 .fr-badge-warning {{
     background-color: #FFE8D6;
     color: #8A3000;
-    border: 1px solid #B34000;
+    border: 1px solid {COULEUR_IMPORT};
 }}
 
 /* Onglets Streamlit -> style DSFR */
@@ -642,51 +700,165 @@ section[data-testid="stMain"] .block-container,
     padding-top: 0.4rem;
 }}
 
-/* Barre latérale */
+/* Barre latérale DSFR */
 [data-testid="stSidebar"] {{
-    background-color: {FOND_ALT};
-    border-right: 1px solid {BORDURE_GRISE};
+    background-color: #F6F6F6;
+    border-right: 1px solid #E5E5E5;
+}}
+
+.fr-sidebar-header {{
+    border-bottom: 1px solid {BORDURE_GRISE};
+    padding-bottom: 0.65rem;
+    margin: 0.15rem 0 1.05rem 0;
+}}
+
+.fr-sidebar-eyebrow {{
+    margin: 0 0 0.18rem 0;
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: {BLEU_FRANCE};
 }}
 
 .fr-sidebar-title {{
-    font-size: 1rem;
-    font-weight: 700;
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 800;
     color: {TEXTE_TITRE};
-    border-left: 4px solid {BLEU_FRANCE};
-    padding-left: 0.6rem;
-    margin: 0.25rem 0 1rem 0;
+    line-height: 1.25;
 }}
 
-[data-testid="stSidebar"] [data-baseweb="tag"] {{
+[data-testid="stSidebar"] label,
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {{
+    color: {TEXTE_TITRE} !important;
+    font-weight: 600 !important;
+    font-size: 0.875rem !important;
+    opacity: 1 !important;
+}}
+
+[data-testid="stSidebar"] [data-baseweb="select"] > div {{
+    background-color: #FFFFFF !important;
+    border: 1px solid #E5E5E5 !important;
+    border-bottom: 2px solid {TEXTE_COURANT} !important;
+    border-radius: 0 !important;
+    min-height: 2.5rem;
+}}
+
+[data-testid="stSidebar"] [data-baseweb="select"] > div:focus-within {{
+    border-bottom: 2px solid {BLEU_FRANCE} !important;
+    box-shadow: none !important;
+}}
+
+[data-testid="stSidebar"] span[data-baseweb="tag"] {{
     background-color: {BLEU_FRANCE} !important;
     color: #FFFFFF !important;
+    border-radius: 2px !important;
+    font-weight: 600 !important;
+    transition: background-color 0.15s ease;
+}}
+
+[data-testid="stSidebar"] span[data-baseweb="tag"]:hover {{
+    background-color: {BLEU_FRANCE_HOVER} !important;
+}}
+
+[data-testid="stSidebar"] span[data-baseweb="tag"] span,
+[data-testid="stSidebar"] span[data-baseweb="tag"] svg {{
+    color: #FFFFFF !important;
+    fill: #FFFFFF !important;
+    opacity: 1 !important;
+}}
+
+[data-testid="stSidebar"] [data-testid="stDateInput"] > div > div {{
+    background-color: #FFFFFF !important;
+    border: 1px solid #E5E5E5 !important;
+    border-bottom: 2px solid {TEXTE_COURANT} !important;
     border-radius: 0 !important;
 }}
 
+[data-testid="stSidebar"] [data-testid="stDateInput"] > div > div:focus-within {{
+    border-bottom: 2px solid {BLEU_FRANCE} !important;
+}}
+
+[data-testid="stSidebar"] [data-testid="stDateInput"] input {{
+    color: {TEXTE_TITRE} !important;
+    -webkit-text-fill-color: {TEXTE_TITRE} !important;
+    opacity: 1 !important;
+    font-weight: 600 !important;
+    background-color: #FFFFFF !important;
+}}
+
+[data-testid="stSidebar"] [data-testid="stDateInput"] svg {{
+    fill: {BLEU_FRANCE} !important;
+    color: {BLEU_FRANCE} !important;
+}}
+
+.fr-sidebar-sep {{
+    border: 0;
+    border-top: 1px solid #E0E0E0;
+    margin: 1.05rem 0;
+}}
+
+[data-testid="stSidebar"] .stDownloadButton {{
+    margin: 0.25rem 0 0.25rem 0;
+}}
+
 [data-testid="stSidebar"] .stDownloadButton > button {{
-    background-color: #FFFFFF;
-    color: {BLEU_FRANCE};
-    border: 1px solid {BLEU_FRANCE};
-    border-radius: 0;
-    font-weight: 600;
+    background-color: {BLEU_FRANCE} !important;
+    color: #FFFFFF !important;
+    border: 1.5px solid {BLEU_FRANCE} !important;
+    border-radius: 0 !important;
+    font-weight: 700 !important;
+    font-size: 0.875rem !important;
+    min-height: 2.65rem;
     width: 100%;
+    transition: background-color 0.18s ease, border-color 0.18s ease;
 }}
 
 [data-testid="stSidebar"] .stDownloadButton > button:hover {{
-    background-color: {BLEU_FRANCE_FOND};
-    border-color: {BLEU_FRANCE_HOVER};
-    color: {BLEU_FRANCE_HOVER};
+    background-color: {BLEU_FRANCE_HOVER} !important;
+    border-color: {BLEU_FRANCE_HOVER} !important;
+    color: #FFFFFF !important;
 }}
 
 .fr-sidebar-note {{
     background-color: #FFFFFF;
-    border: 1px solid {BORDURE_GRISE};
-    border-left: 3px solid {BLEU_FRANCE};
-    padding: 0.75rem;
-    margin-top: 1rem;
+    border: none;
+    border-left: 4px solid {BLEU_FRANCE};
+    padding: 1rem;
+    margin-top: 0.35rem;
     font-size: 0.8rem;
     color: {TEXTE_COURANT};
     line-height: 1.45;
+}}
+
+.fr-sidebar-note__title {{
+    margin: 0 0 0.55rem 0;
+    font-size: 0.82rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: {TEXTE_TITRE};
+}}
+
+.fr-sidebar-ref {{
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    margin-bottom: 0.35rem;
+}}
+
+.fr-sidebar-ref:last-child {{
+    margin-bottom: 0;
+}}
+
+.fr-sidebar-ref__tag {{
+    display: inline-block;
+    min-width: 3.1rem;
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: {BLEU_FRANCE};
 }}
 
 /* Mise en avant DSFR (.fr-callout) */
