@@ -1167,4 +1167,4 @@ def afficher_carte_flux_france(
         regions_choisies,
         periode_label,
     )
-    _ = components.html(html_carte, height=840, scrolling=False)
+    _ = components.html(html_carte, height=920, scrolling=False)
